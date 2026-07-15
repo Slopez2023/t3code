@@ -15,6 +15,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";
 
 export const RIGHT_PANEL_KINDS = [
+  "mission",
   "plan",
   "agents",
   "diff",
@@ -37,6 +38,7 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  | { id: "mission"; kind: "mission" }
   | { id: "agents"; kind: "agents" }
   | { id: "files"; kind: "files" }
   | {
@@ -95,6 +97,8 @@ const singletonSurface = (
   kind: Exclude<RightPanelKind, "file" | "preview" | "terminal">,
 ): RightPanelSurface => {
   switch (kind) {
+    case "mission":
+      return { id: "mission", kind };
     case "agents":
       return { id: "agents", kind };
     case "diff":

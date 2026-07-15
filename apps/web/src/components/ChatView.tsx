@@ -29,6 +29,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import {
   parseScopedThreadKey,
+  scopedProjectKey,
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
@@ -133,6 +134,8 @@ import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { closePreviewSession } from "./preview/closePreviewSession";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 import { getConfiguredPreviewUrls } from "./preview/previewEmptyStateLogic";
+import { MissionControlPanel } from "./mission-control/MissionControlPanel";
+import { subscribeMissionControlAction } from "./mission-control/missionControlActionBus";
 import { RightPanelTabs } from "./RightPanelTabs";
 import { DiffWorkerPoolProvider } from "./DiffWorkerPoolProvider";
 import { BranchToolbar } from "./BranchToolbar";
@@ -1406,6 +1409,8 @@ function ChatViewContent(props: ChatViewProps) {
     ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)
     : null;
   const activeProject = useProject(activeProjectRef);
+  const missionProjectKey =
+    activeProjectRef && activeProject ? scopedProjectKey(activeProjectRef) : null;
   const activeEnvironmentShell = useEnvironmentQuery(
     activeThread ? environmentShell.stateAtom(activeThread.environmentId) : null,
   );
@@ -2850,6 +2855,20 @@ function ChatViewContent(props: ChatViewProps) {
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
   }, [activeThreadRef, isGitRepo, isServerThread, onDiffPanelOpen]);
+  const addMissionSurface = useCallback(() => {
+    if (!activeThreadRef || !activeProject) return;
+    if (planSidebarOpen) {
+      dismissPlanSidebarForCurrentTurn();
+    }
+    useRightPanelStore.getState().open(activeThreadRef, "mission");
+  }, [activeProject, activeThreadRef, dismissPlanSidebarForCurrentTurn, planSidebarOpen]);
+  const toggleMissionSurface = useCallback(() => {
+    if (!activeThreadRef || !activeProject) return;
+    if (planSidebarOpen) {
+      dismissPlanSidebarForCurrentTurn();
+    }
+    useRightPanelStore.getState().toggle(activeThreadRef, "mission");
+  }, [activeProject, activeThreadRef, dismissPlanSidebarForCurrentTurn, planSidebarOpen]);
   const addAgentsSurface = useCallback(() => {
     if (!activeThreadRef || !latestAgentTeam) return;
     useRightPanelStore.getState().open(activeThreadRef, "agents");
@@ -3189,6 +3208,17 @@ function ChatViewContent(props: ChatViewProps) {
         if (action === "toggle-panel") togglePreviewPanel();
       }),
     [togglePreviewPanel],
+  );
+  useEffect(
+    () =>
+      subscribeMissionControlAction((action) => {
+        if (action === "open") {
+          addMissionSurface();
+        } else {
+          toggleMissionSurface();
+        }
+      }),
+    [addMissionSurface, toggleMissionSurface],
   );
   const persistThreadSettingsForNextTurn = useCallback(
     async (input: {
@@ -5138,7 +5168,19 @@ function ChatViewContent(props: ChatViewProps) {
     </div>
   );
   const rightPanelContent = activeThreadRef ? (
-    activeRightPanelSurface?.kind === "agents" ? (
+    activeRightPanelSurface?.kind === "mission" && activeProject && missionProjectKey ? (
+      <MissionControlPanel
+        projectKey={missionProjectKey}
+        projectTitle={activeProject.title}
+        pendingApprovalCount={pendingApprovals.length}
+        agentTeam={latestAgentTeam}
+        onOpenAgentTeam={addAgentsSurface}
+        onShowPendingApproval={() => {
+          setMaximizedRightPanelThreadKey(null);
+          useRightPanelStore.getState().close(activeThreadRef);
+        }}
+      />
+    ) : activeRightPanelSurface?.kind === "agents" ? (
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {latestAgentTeam ? (
           <AgentTeamPanel
@@ -5534,11 +5576,13 @@ function ChatViewContent(props: ChatViewProps) {
           onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
           onCloseAllSurfaces={closeAllRightPanelSurfaces}
           onCopyFilePath={copyRightPanelFilePath}
+          onAddMission={addMissionSurface}
           onAddAgents={addAgentsSurface}
           onAddBrowser={createBrowserSurface}
           onAddTerminal={addTerminalSurface}
           onAddDiff={addDiffSurface}
           onAddFiles={addFilesSurface}
+          missionAvailable={activeProject !== null}
           agentTeamAvailable={latestAgentTeam !== null}
           browserAvailable={isPreviewSupportedInRuntime()}
           diffAvailable={isServerThread && isGitRepo}
@@ -5563,11 +5607,13 @@ function ChatViewContent(props: ChatViewProps) {
             onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
             onCloseAllSurfaces={closeAllRightPanelSurfaces}
             onCopyFilePath={copyRightPanelFilePath}
+            onAddMission={addMissionSurface}
             onAddAgents={addAgentsSurface}
             onAddBrowser={createBrowserSurface}
             onAddTerminal={addTerminalSurface}
             onAddDiff={addDiffSurface}
             onAddFiles={addFilesSurface}
+            missionAvailable={activeProject !== null}
             agentTeamAvailable={latestAgentTeam !== null}
             browserAvailable={isPreviewSupportedInRuntime()}
             diffAvailable={isServerThread && isGitRepo}

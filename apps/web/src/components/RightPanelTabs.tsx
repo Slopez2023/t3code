@@ -6,6 +6,7 @@ import {
   Files,
   Globe2,
   Plus,
+  Target,
   TerminalSquare,
   Users,
   X,
@@ -49,12 +50,14 @@ interface RightPanelTabsProps {
   onCloseSurfacesToRight: (surface: RightPanelSurface) => void;
   onCloseAllSurfaces: () => void;
   onCopyFilePath: (relativePath: string) => void;
+  onAddMission: () => void;
   onAddAgents: () => void;
   onAddBrowser: () => void;
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
   browserAvailable: boolean;
+  missionAvailable: boolean;
   agentTeamAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
@@ -62,6 +65,7 @@ interface RightPanelTabsProps {
 }
 
 const SURFACE_DISABLED_REASONS = {
+  mission: "Mission Control is available when a project is open.",
   browser: "Browser previews are only available in the SLATE desktop app.",
   files: "Files are only available when a project is open.",
   diff: "Diff is only available for server threads in Git repositories.",
@@ -99,17 +103,27 @@ function SurfaceMenuItem(props: {
 }
 
 function RightPanelEmptyState(props: {
+  onAddMission: () => void;
   onAddAgents: () => void;
   onAddBrowser: () => void;
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  missionAvailable: boolean;
   agentTeamAvailable: boolean;
   browserAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
 }) {
   const actions = [
+    {
+      label: "Mission Control",
+      description: "Keep the goal, current work, and next task visible.",
+      icon: Target,
+      available: props.missionAvailable,
+      disabledReason: SURFACE_DISABLED_REASONS.mission,
+      onClick: props.onAddMission,
+    },
     {
       label: "Agent team",
       description: "Track agents, models, time, and tokens.",
@@ -214,6 +228,8 @@ function surfaceTitle(
   terminalLabelsById: ReadonlyMap<string, string>,
 ): string {
   switch (surface.kind) {
+    case "mission":
+      return "Mission Control";
     case "agents":
       return "Agent team";
     case "diff":
@@ -268,6 +284,8 @@ function SurfaceIcon({
   theme: "light" | "dark";
 }) {
   switch (surface.kind) {
+    case "mission":
+      return <Target className="size-3.5 shrink-0" />;
     case "agents":
       return <Users className="size-3.5 shrink-0" />;
     case "preview": {
@@ -469,6 +487,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                 </MenuTrigger>
                 <MenuPopup align="start" side="bottom" sideOffset={6} className="min-w-44">
                   <SurfaceMenuItem
+                    available={props.missionAvailable}
+                    disabledReason={SURFACE_DISABLED_REASONS.mission}
+                    onClick={props.onAddMission}
+                  >
+                    <Target />
+                    Mission Control
+                  </SurfaceMenuItem>
+                  <SurfaceMenuItem
                     available={props.agentTeamAvailable}
                     disabledReason={SURFACE_DISABLED_REASONS.agents}
                     onClick={props.onAddAgents}
@@ -514,11 +540,13 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       <div className="flex min-h-0 flex-1 flex-col">
         {props.activeSurfaceId === null ? (
           <RightPanelEmptyState
+            onAddMission={props.onAddMission}
             onAddAgents={props.onAddAgents}
             onAddBrowser={props.onAddBrowser}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
+            missionAvailable={props.missionAvailable}
             agentTeamAvailable={props.agentTeamAvailable}
             browserAvailable={props.browserAvailable}
             diffAvailable={props.diffAvailable}

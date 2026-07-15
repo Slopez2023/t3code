@@ -10,6 +10,7 @@ import {
   SearchIcon,
   SettingsIcon,
   SquarePenIcon,
+  TargetIcon,
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -118,11 +119,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { threadEnvironment, useEnvironmentThread } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
 import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
-import {
-  buildThreadRouteParams,
-  resolveThreadRouteRef,
-  resolveThreadRouteTarget,
-} from "../threadRoutes";
+import { buildThreadRouteParams, resolveThreadRouteTarget } from "../threadRoutes";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import { SettingsSidebarNav } from "./settings/SettingsSidebarNav";
@@ -172,6 +169,7 @@ import {
   SidebarGroup,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -222,6 +220,13 @@ import {
 } from "../sidebarProjectGrouping";
 import { SidebarProviderUpdatePill } from "./sidebar/SidebarProviderUpdatePill";
 import { SidebarSettingsMenu } from "./sidebar/SidebarSettingsMenu";
+import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import {
+  selectMissionAttentionCount,
+  selectMissionProjectState,
+  useMissionControlStore,
+} from "../missionControlStore";
+import { dispatchMissionControlAction } from "./mission-control/missionControlActionBus";
 const SIDEBAR_SORT_LABELS: Record<SidebarProjectSortOrder, string> = {
   updated_at: "Last user message",
   created_at: "Created at",
@@ -2786,9 +2791,20 @@ function useSidebarStageLabel() {
   });
 }
 
-const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+const SidebarChromeFooter = memo(function SidebarChromeFooter(props: {
+  missionAvailable: boolean;
+  missionActive: boolean;
+  missionAttentionCount: number;
+}) {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
+  const handleMissionClick = useCallback(() => {
+    if (!props.missionAvailable) return;
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    dispatchMissionControlAction("toggle");
+  }, [isMobile, props.missionAvailable, setOpenMobile]);
   const handleSettingsClick = useCallback(() => {
     if (isMobile) {
       setOpenMobile(false);
@@ -2801,6 +2817,25 @@ const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       <SidebarProviderUpdatePill />
       <SidebarUpdatePill />
       <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            aria-label="Open Mission Control"
+            className="gap-2 px-2 py-1.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
+            disabled={!props.missionAvailable}
+            isActive={props.missionActive}
+            onClick={handleMissionClick}
+            size="sm"
+            tooltip={props.missionAvailable ? "Mission Control" : "Open a project first"}
+          >
+            <TargetIcon className="size-3.5" />
+            <span className="text-xs">Mission</span>
+          </SidebarMenuButton>
+          {props.missionAttentionCount > 0 ? (
+            <SidebarMenuBadge className="bg-warning/12 text-warning">
+              {props.missionAttentionCount > 99 ? "99+" : props.missionAttentionCount}
+            </SidebarMenuBadge>
+          ) : null}
+        </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarSettingsMenu
             onOpenFullSettings={handleSettingsClick}
@@ -3109,10 +3144,14 @@ export default function Sidebar() {
   const handleNewThread = useNewThreadHandler();
   const { archiveThread, deleteThread } = useThreadActions();
   const { isMobile, setOpenMobile } = useSidebar();
-  const routeThreadRef = useParams({
+  const routeTarget = useParams({
     strict: false,
-    select: (params) => resolveThreadRouteRef(params),
+    select: (params) => resolveThreadRouteTarget(params),
   });
+  const routeThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+  const routeDraftSession = useComposerDraftStore((store) =>
+    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
+  );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const routeTerminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
@@ -3213,20 +3252,41 @@ export default function Sidebar() {
       ),
     [sidebarThreads],
   );
+  const activeRouteThread = routeThreadKey
+    ? (sidebarThreadByKey.get(routeThreadKey) ?? null)
+    : null;
+  const missionProjectRef = activeRouteThread
+    ? scopeProjectRef(activeRouteThread.environmentId, activeRouteThread.projectId)
+    : routeDraftSession
+      ? scopeProjectRef(routeDraftSession.environmentId, routeDraftSession.projectId)
+      : null;
+  const missionThreadRef = routeThreadRef
+    ? routeThreadRef
+    : routeDraftSession
+      ? scopeThreadRef(routeDraftSession.environmentId, routeDraftSession.threadId)
+      : null;
+  const missionProjectKey = missionProjectRef ? scopedProjectKey(missionProjectRef) : null;
+  const missionAttentionCount = useMissionControlStore((state) => {
+    const mission = selectMissionProjectState(state.byProjectKey, missionProjectKey);
+    return selectMissionAttentionCount(mission) + (activeRouteThread?.hasPendingApprovals ? 1 : 0);
+  });
+  const missionActive = useRightPanelStore(
+    (state) => selectActiveRightPanel(state.byThreadKey, missionThreadRef) === "mission",
+  );
   // Resolve the active route's project key to a logical key so it matches the
   // sidebar's grouped project entries.
   const activeRouteProjectKey = useMemo(() => {
     if (!routeThreadKey) {
       return null;
     }
-    const activeThread = sidebarThreadByKey.get(routeThreadKey);
+    const activeThread = activeRouteThread;
     if (!activeThread) return null;
     const physicalKey =
       projectPhysicalKeyByScopedRef.get(
         scopedProjectKey(scopeProjectRef(activeThread.environmentId, activeThread.projectId)),
       ) ?? scopedProjectKey(scopeProjectRef(activeThread.environmentId, activeThread.projectId));
     return physicalToLogicalKey.get(physicalKey) ?? physicalKey;
-  }, [routeThreadKey, sidebarThreadByKey, physicalToLogicalKey, projectPhysicalKeyByScopedRef]);
+  }, [activeRouteThread, physicalToLogicalKey, projectPhysicalKeyByScopedRef]);
 
   // Group threads by logical project key so all threads from grouped projects
   // are displayed together.
@@ -3732,7 +3792,11 @@ export default function Sidebar() {
           />
 
           <SidebarSeparator />
-          <SidebarChromeFooter />
+          <SidebarChromeFooter
+            missionAvailable={missionProjectKey !== null && missionThreadRef !== null}
+            missionActive={missionActive}
+            missionAttentionCount={missionAttentionCount}
+          />
         </>
       )}
     </>
