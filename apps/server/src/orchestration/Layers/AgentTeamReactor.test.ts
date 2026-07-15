@@ -1,5 +1,4 @@
 import {
-  CommandId,
   EventId,
   MessageId,
   type OrchestrationCommand,
@@ -11,10 +10,11 @@ import {
   ThreadId,
   TurnId,
 } from "@t3tools/contracts";
+import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect } from "vite-plus/test";
 
 import type { AgentTeamRunState } from "../agentTeamState.ts";
 import { OrchestrationListenerCallbackError } from "../Errors.ts";
@@ -157,10 +157,10 @@ function thread(
   };
 }
 
-async function runReactorOnce(input: {
+const runReactorOnce = Effect.fn("runReactorOnce")(function* (input: {
   readonly readModel: OrchestrationReadModel;
   readonly dispatch: OrchestrationEngineShape["dispatch"];
-}): Promise<void> {
+}) {
   const query = {
     getSnapshot: () => Effect.succeed(input.readModel),
     getThreadDetailById: (threadId: ThreadId) => {
@@ -174,19 +174,17 @@ async function runReactorOnce(input: {
     streamDomainEvents: Stream.empty,
   };
 
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const reactor = yield* makeAgentTeamReactor;
-        yield* reactor.start();
-        yield* reactor.drain;
-      }),
-    ).pipe(
-      Effect.provideService(OrchestrationEngineService, engine),
-      Effect.provideService(ProjectionSnapshotQuery, query),
-    ),
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const reactor = yield* makeAgentTeamReactor;
+      yield* reactor.start();
+      yield* reactor.drain;
+    }),
+  ).pipe(
+    Effect.provideService(OrchestrationEngineService, engine),
+    Effect.provideService(ProjectionSnapshotQuery, query),
   );
-}
+});
 
 const longRun = (): AgentTeamRunState => ({
   teamId: "team-1",
@@ -263,75 +261,79 @@ describe("AgentTeamReactor prompts", () => {
 });
 
 describe("AgentTeamReactor lifecycle", () => {
-  it("settles a running member as failed when its child thread is missing", async () => {
-    const lead = thread(leadThreadId, { activities: startedActivities({ memberStarted: true }) });
-    const readModel: OrchestrationReadModel = {
-      snapshotSequence: 1,
-      projects: [],
-      threads: [lead],
-      updatedAt: testNow,
-    };
-    const commands: OrchestrationCommand[] = [];
+  it.effect("settles a running member as failed when its child thread is missing", () =>
+    Effect.gen(function* () {
+      const lead = thread(leadThreadId, { activities: startedActivities({ memberStarted: true }) });
+      const readModel: OrchestrationReadModel = {
+        snapshotSequence: 1,
+        projects: [],
+        threads: [lead],
+        updatedAt: testNow,
+      };
+      const commands: OrchestrationCommand[] = [];
 
-    await runReactorOnce({
-      readModel,
-      dispatch: (command) =>
-        Effect.sync(() => {
-          commands.push(command);
-          return { sequence: commands.length };
-        }),
-    });
+      yield* runReactorOnce({
+        readModel,
+        dispatch: (command) =>
+          Effect.sync(() => {
+            commands.push(command);
+            return { sequence: commands.length };
+          }),
+      });
 
-    const failure = commands.find(
-      (command) =>
-        command.type === "thread.activity.append" &&
-        command.activity.kind === "agent-team.member-failed",
-    );
-    expect(failure?.type).toBe("thread.activity.append");
-    if (failure?.type !== "thread.activity.append") return;
-    expect(failure.activity.payload).toMatchObject({
-      memberId: "scout",
-      error: "Specialist thread 'child-thread' is missing.",
-    });
-  });
-
-  it("does not report cancelled when an interrupt request fails", async () => {
-    const lead = thread(leadThreadId, {
-      activities: startedActivities({ memberStarted: true, cancelRequested: true }),
-    });
-    const child = thread(childThreadId, { running: true });
-    const readModel: OrchestrationReadModel = {
-      snapshotSequence: 1,
-      projects: [],
-      threads: [lead, child],
-      updatedAt: testNow,
-    };
-    const commands: OrchestrationCommand[] = [];
-
-    await runReactorOnce({
-      readModel,
-      dispatch: (command) => {
-        commands.push(command);
-        return command.type === "thread.turn.interrupt"
-          ? Effect.fail(
-              new OrchestrationListenerCallbackError({
-                listener: "domain-event",
-                detail: "interrupt dispatch failed",
-              }),
-            )
-          : Effect.succeed({ sequence: commands.length });
-      },
-    });
-
-    expect(commands.some((command) => command.type === "thread.turn.interrupt")).toBe(true);
-    expect(
-      commands.some(
+      const failure = commands.find(
         (command) =>
           command.type === "thread.activity.append" &&
-          command.activity.kind === "agent-team.cancelled",
-      ),
-    ).toBe(false);
-  });
+          command.activity.kind === "agent-team.member-failed",
+      );
+      expect(failure?.type).toBe("thread.activity.append");
+      if (failure?.type !== "thread.activity.append") return;
+      expect(failure.activity.payload).toMatchObject({
+        memberId: "scout",
+        error: "Specialist thread 'child-thread' is missing.",
+      });
+    }),
+  );
+
+  it.effect("does not report cancelled when an interrupt request fails", () =>
+    Effect.gen(function* () {
+      const lead = thread(leadThreadId, {
+        activities: startedActivities({ memberStarted: true, cancelRequested: true }),
+      });
+      const child = thread(childThreadId, { running: true });
+      const readModel: OrchestrationReadModel = {
+        snapshotSequence: 1,
+        projects: [],
+        threads: [lead, child],
+        updatedAt: testNow,
+      };
+      const commands: OrchestrationCommand[] = [];
+
+      yield* runReactorOnce({
+        readModel,
+        dispatch: (command) => {
+          commands.push(command);
+          return command.type === "thread.turn.interrupt"
+            ? Effect.fail(
+                new OrchestrationListenerCallbackError({
+                  listener: "domain-event",
+                  detail: "interrupt dispatch failed",
+                }),
+              )
+            : Effect.succeed({ sequence: commands.length });
+        },
+      });
+
+      expect(commands.some((command) => command.type === "thread.turn.interrupt")).toBe(true);
+      expect(
+        commands.some(
+          (command) =>
+            command.type === "thread.activity.append" &&
+            command.activity.kind === "agent-team.cancelled",
+        ),
+      ).toBe(false);
+    }),
+  );
 
   it("waits for stop confirmation and reconciles child deletion events", () => {
     expect(isAgentTeamCancellationTargetSettled(thread(childThreadId, { running: true }))).toBe(

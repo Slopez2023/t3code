@@ -138,6 +138,39 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("keeps Mission Control as a singleton surface", () => {
+    useRightPanelStore.getState().open(refA, "mission");
+    useRightPanelStore.getState().open(refA, "mission");
+
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "mission",
+      surfaces: [{ id: "mission", kind: "mission" }],
+    });
+  });
+
+  it("preserves a persisted Mission Control surface during migration", () => {
+    expect(
+      migratePersistedRightPanelState({
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "mission",
+            surfaces: [{ id: "mission", kind: "mission" }],
+          },
+        },
+      }),
+    ).toEqual({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "mission",
+          surfaces: [{ id: "mission", kind: "mission" }],
+        },
+      },
+    });
+  });
+
   it("replaces the standalone explorer with peer file surfaces", () => {
     useRightPanelStore.getState().open(refA, "files");
     useRightPanelStore.getState().openFile(refA, "src/index.ts");
