@@ -36,7 +36,7 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
-import { useTheme } from "../../hooks/useTheme";
+import { DEFAULT_THEME_STYLE, type ThemeStyle, useTheme } from "../../hooks/useTheme";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
@@ -103,6 +103,33 @@ const THEME_OPTIONS = [
     label: "Dark",
   },
 ] as const;
+
+const THEME_STYLE_OPTIONS: ReadonlyArray<{
+  value: ThemeStyle;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "midnight-slate",
+    label: "Midnight Slate",
+    description: "Graphite, navy, and electric blue.",
+  },
+  {
+    value: "clean-mono",
+    label: "Clean Mono",
+    description: "Editorial neutrals with a warm accent.",
+  },
+  {
+    value: "neon-terminal",
+    label: "Neon Terminal",
+    description: "Dark terminal tones with restrained neon.",
+  },
+  {
+    value: "glass-workspace",
+    label: "Glass Workspace",
+    description: "Soft translucent surfaces and cool gradients.",
+  },
+];
 
 const TIMESTAMP_FORMAT_LABELS = {
   locale: "System default",
@@ -373,7 +400,7 @@ function AboutVersionSection() {
 }
 
 export function useSettingsRestore(onRestored?: () => void) {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, themeStyle, setThemeStyle } = useTheme();
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
 
@@ -385,6 +412,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const changedSettingLabels = useMemo(
     () => [
       ...(theme !== "system" ? ["Theme"] : []),
+      ...(themeStyle !== DEFAULT_THEME_STYLE ? ["Visual style"] : []),
       ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
         ? ["Time format"]
         : []),
@@ -438,6 +466,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.timestampFormat,
       settings.wordWrap,
       theme,
+      themeStyle,
     ],
   );
 
@@ -452,6 +481,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     if (!confirmed) return;
 
     setTheme("system");
+    setThemeStyle(DEFAULT_THEME_STYLE);
     updateSettings({
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
@@ -468,7 +498,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       textGenerationModelSelection: DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection,
     });
     onRestored?.();
-  }, [changedSettingLabels, onRestored, setTheme, updateSettings]);
+  }, [changedSettingLabels, onRestored, setTheme, setThemeStyle, updateSettings]);
 
   return {
     changedSettingLabels,
@@ -477,7 +507,7 @@ export function useSettingsRestore(onRestored?: () => void) {
 }
 
 export function GeneralSettingsPanel() {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, themeStyle, setThemeStyle } = useTheme();
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
@@ -518,7 +548,7 @@ export function GeneralSettingsPanel() {
       <SettingsSection title="General">
         <SettingsRow
           title="Theme"
-          description="Choose how SLATE looks across the app."
+          description="Follow your system or choose light or dark mode."
           resetAction={
             theme !== "system" ? (
               <SettingResetButton label="theme" onClick={() => setTheme("system")} />
@@ -540,6 +570,45 @@ export function GeneralSettingsPanel() {
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 {THEME_OPTIONS.map((option) => (
+                  <SelectItem hideIndicator key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+
+        <SettingsRow
+          title="Visual style"
+          description={
+            THEME_STYLE_OPTIONS.find((option) => option.value === themeStyle)?.description ??
+            "Choose the personality of your workspace."
+          }
+          resetAction={
+            themeStyle !== DEFAULT_THEME_STYLE ? (
+              <SettingResetButton
+                label="visual style"
+                onClick={() => setThemeStyle(DEFAULT_THEME_STYLE)}
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={themeStyle}
+              onValueChange={(value) => {
+                const option = THEME_STYLE_OPTIONS.find((candidate) => candidate.value === value);
+                if (option) setThemeStyle(option.value);
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-48" aria-label="Visual style">
+                <SelectValue>
+                  {THEME_STYLE_OPTIONS.find((option) => option.value === themeStyle)?.label ??
+                    "Midnight Slate"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {THEME_STYLE_OPTIONS.map((option) => (
                   <SelectItem hideIndicator key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>

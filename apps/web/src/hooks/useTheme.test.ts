@@ -41,8 +41,13 @@ describe("theme failure handling", () => {
       }),
     });
 
-    const { readThemePreference, ThemeStorageError, writeThemePreference } =
-      await import("./useTheme");
+    const {
+      readThemePreference,
+      readThemeStyle,
+      ThemeStorageError,
+      writeThemePreference,
+      writeThemeStyle,
+    } = await import("./useTheme");
 
     try {
       readThemePreference();
@@ -68,6 +73,31 @@ describe("theme failure handling", () => {
         cause: writeCause,
       });
     }
+
+    try {
+      readThemeStyle();
+      expect.unreachable("expected the theme style read to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ThemeStorageError);
+      expect(error).toMatchObject({
+        operation: "read",
+        storageKey: "slate:theme-style",
+        cause: readCause,
+      });
+    }
+
+    try {
+      writeThemeStyle("neon-terminal");
+      expect.unreachable("expected the theme style write to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ThemeStorageError);
+      expect(error).toMatchObject({
+        operation: "write",
+        storageKey: "slate:theme-style",
+        themeStyle: "neon-terminal",
+        cause: writeCause,
+      });
+    }
   });
 
   it("falls back during initial theme application and logs only safe attributes", async () => {
@@ -84,6 +114,7 @@ describe("theme failure handling", () => {
     vi.stubGlobal("document", {
       documentElement: {
         classList: { toggle: vi.fn() },
+        setAttribute: vi.fn(),
       },
     });
 
@@ -104,8 +135,9 @@ describe("theme failure handling", () => {
 
   it("retries a failed storage read only after a relevant storage event", async () => {
     const cause = new Error("persistent storage failure");
-    const getItem = vi.fn(() => {
-      throw cause;
+    const getItem = vi.fn((key: string) => {
+      if (key === "t3code:theme") throw cause;
+      return null;
     });
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     let readSnapshot: (() => unknown) | undefined;
@@ -141,14 +173,14 @@ describe("theme failure handling", () => {
     readSnapshot?.();
     readSnapshot?.();
 
-    expect(getItem).toHaveBeenCalledTimes(1);
+    expect(getItem.mock.calls.filter(([key]) => key === "t3code:theme")).toHaveLength(1);
     expect(errorLog).toHaveBeenCalledTimes(1);
 
     const unsubscribe = subscribeToTheme?.(() => undefined);
     storageHandler?.({ key: "t3code:theme" } as StorageEvent);
     readSnapshot?.();
 
-    expect(getItem).toHaveBeenCalledTimes(2);
+    expect(getItem.mock.calls.filter(([key]) => key === "t3code:theme")).toHaveLength(2);
     expect(errorLog).toHaveBeenCalledTimes(2);
     unsubscribe?.();
   });
@@ -189,5 +221,89 @@ describe("theme failure handling", () => {
       expect(attributes).not.toHaveProperty("cause");
       expect(JSON.stringify(attributes)).not.toContain(cause.message);
     }
+  });
+});
+
+describe("theme styles", () => {
+  it("persists all four styles and falls back to midnight slate", async () => {
+    const storage = createStorage();
+    vi.stubGlobal("window", { localStorage: storage });
+
+    const { DEFAULT_THEME_STYLE, readThemeStyle, writeThemeStyle } = await import("./useTheme");
+
+    expect(readThemeStyle()).toBe("midnight-slate");
+    expect(DEFAULT_THEME_STYLE).toBe("midnight-slate");
+
+    for (const style of [
+      "midnight-slate",
+      "clean-mono",
+      "neon-terminal",
+      "glass-workspace",
+    ] as const) {
+      writeThemeStyle(style);
+      expect(storage.getItem("slate:theme-style")).toBe(style);
+      expect(readThemeStyle()).toBe(style);
+    }
+
+    storage.setItem("slate:theme-style", "unknown-style");
+    expect(readThemeStyle()).toBe("midnight-slate");
+  });
+
+  it("applies the persisted style to the document root on startup", async () => {
+    const storage = createStorage();
+    storage.setItem("slate:theme-style", "glass-workspace");
+    const setAttribute = vi.fn();
+    vi.stubGlobal("window", {
+      localStorage: storage,
+      matchMedia: () => ({ matches: false }),
+    });
+    vi.stubGlobal("document", {
+      documentElement: {
+        classList: { toggle: vi.fn() },
+        setAttribute,
+      },
+    });
+
+    await import("./useTheme");
+
+    expect(setAttribute).toHaveBeenCalledWith("data-theme-style", "glass-workspace");
+  });
+
+  it("exposes a style setter without changing desktop light and dark sync", async () => {
+    const storage = createStorage();
+    const setAttribute = vi.fn();
+    const setTheme = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("react", () => ({
+      useCallback: <A>(callback: A) => callback,
+      useEffect: (effect: () => void) => effect(),
+      useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
+    }));
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal("window", {
+      desktopBridge: { setTheme },
+      localStorage: storage,
+      matchMedia: () => ({ matches: false }),
+    });
+    vi.stubGlobal("document", {
+      documentElement: {
+        classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() },
+        offsetHeight: 0,
+        setAttribute,
+      },
+    });
+
+    const { useTheme } = await import("./useTheme");
+    const theme = useTheme();
+    setTheme.mockClear();
+
+    theme.setThemeStyle("neon-terminal");
+    await Promise.resolve();
+
+    expect(storage.getItem("slate:theme-style")).toBe("neon-terminal");
+    expect(setAttribute).toHaveBeenLastCalledWith("data-theme-style", "neon-terminal");
+    expect(setTheme).not.toHaveBeenCalled();
   });
 });
