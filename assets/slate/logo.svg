@@ -1,0 +1,38 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="surface" x1="134" y1="82" x2="873" y2="946" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#18202B"/>
+      <stop offset="0.55" stop-color="#0D1219"/>
+      <stop offset="1" stop-color="#07090D"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="280" y1="258" x2="750" y2="822" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8FD8FF"/>
+      <stop offset="0.46" stop-color="#4DA3FF"/>
+      <stop offset="1" stop-color="#286BFF"/>
+    </linearGradient>
+    <filter id="markGlow" x="170" y="142" width="690" height="806" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+
+  <rect x="48" y="48" width="928" height="928" rx="224" fill="url(#surface)"/>
+  <rect x="72" y="72" width="880" height="880" rx="201" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="4"/>
+
+  <path
+    d="M686 307C638 263 574 240 495 240C375 240 296 296 296 384C296 466 361 500 490 523C624 547 704 584 704 683C704 779 615 838 488 838C390 838 313 807 255 749"
+    stroke="#3185FF"
+    stroke-opacity="0.26"
+    stroke-width="118"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    filter="url(#markGlow)"
+  />
+  <path
+    d="M686 307C638 263 574 240 495 240C375 240 296 296 296 384C296 466 361 500 490 523C624 547 704 584 704 683C704 779 615 838 488 838C390 838 313 807 255 749"
+    stroke="url(#mark)"
+    stroke-width="92"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path d="M719 822H818" stroke="#EAF6FF" stroke-width="54" stroke-linecap="round"/>
+</svg>
