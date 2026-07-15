@@ -6,6 +6,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { ProviderOptionSelections } from "./model.ts";
 import { RepositoryIdentity } from "./environment.ts";
+import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
 import {
   ApprovalRequestId,
   CheckpointRef,
@@ -141,6 +142,65 @@ export type ProviderUserInputAnswers = typeof ProviderUserInputAnswers.Type;
 export const PROVIDER_SEND_TURN_MAX_INPUT_CHARS = 120_000;
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 8;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const AGENT_TEAM_ID_MAX_CHARS = 80;
+const AGENT_TEAM_ID_PATTERN = /^[A-Za-z0-9_.-]+$/;
+
+export const AgentTeamId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(AGENT_TEAM_ID_MAX_CHARS),
+  Schema.isPattern(AGENT_TEAM_ID_PATTERN),
+).pipe(Schema.brand("AgentTeamId"));
+export type AgentTeamId = typeof AgentTeamId.Type;
+
+export const AgentTeamMemberId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(AGENT_TEAM_ID_MAX_CHARS),
+  Schema.isPattern(AGENT_TEAM_ID_PATTERN),
+).pipe(Schema.brand("AgentTeamMemberId"));
+export type AgentTeamMemberId = typeof AgentTeamMemberId.Type;
+
+export const AgentTeamRole = Schema.Literals(["scout", "reviewer"]);
+export type AgentTeamRole = typeof AgentTeamRole.Type;
+
+export const AgentTeamMemberSpec = Schema.Struct({
+  memberId: AgentTeamMemberId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  role: AgentTeamRole,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  modelSelection: ModelSelection,
+});
+export type AgentTeamMemberSpec = typeof AgentTeamMemberSpec.Type;
+
+export const AgentTeamStartedActivityPayload = Schema.Struct({
+  teamId: AgentTeamId,
+  goal: TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+  titleSeed: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  messageId: MessageId,
+  leadModelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  members: Schema.Array(AgentTeamMemberSpec).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+  createdAt: IsoDateTime,
+});
+export type AgentTeamStartedActivityPayload = typeof AgentTeamStartedActivityPayload.Type;
+
+export const AgentTeamMemberActivityPayload = Schema.Struct({
+  teamId: AgentTeamId,
+  memberId: AgentTeamMemberId,
+  threadId: ThreadId,
+  role: AgentTeamRole,
+  modelSelection: ModelSelection,
+  summary: Schema.optional(Schema.String.check(Schema.isMaxLength(40_000))),
+  error: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  usage: Schema.optional(ThreadTokenUsageSnapshot),
+});
+export type AgentTeamMemberActivityPayload = typeof AgentTeamMemberActivityPayload.Type;
+
+export const AgentTeamLeadActivityPayload = Schema.Struct({
+  teamId: AgentTeamId,
+  summary: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  error: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+});
+export type AgentTeamLeadActivityPayload = typeof AgentTeamLeadActivityPayload.Type;
 const PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS = 14_000_000;
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 // Correlation id is command id by design in this model.
@@ -619,6 +679,31 @@ export const ThreadTurnStartCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
+export const AgentTeamStartCommand = Schema.Struct({
+  type: Schema.Literal("agent-team.start"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  teamId: AgentTeamId,
+  goal: TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+  titleSeed: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  messageId: MessageId,
+  leadModelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  members: Schema.Array(AgentTeamMemberSpec).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+  createdAt: IsoDateTime,
+});
+export type AgentTeamStartCommand = typeof AgentTeamStartCommand.Type;
+
+export const AgentTeamCancelCommand = Schema.Struct({
+  type: Schema.Literal("agent-team.cancel"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  teamId: AgentTeamId,
+  createdAt: IsoDateTime,
+});
+export type AgentTeamCancelCommand = typeof AgentTeamCancelCommand.Type;
+
 const ClientThreadTurnStartCommand = Schema.Struct({
   type: Schema.Literal("thread.turn.start"),
   commandId: CommandId,
@@ -690,6 +775,8 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadMetaUpdateCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
+  AgentTeamStartCommand,
+  AgentTeamCancelCommand,
   ThreadTurnStartCommand,
   ThreadTurnInterruptCommand,
   ThreadApprovalRespondCommand,
@@ -711,6 +798,8 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadMetaUpdateCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
+  AgentTeamStartCommand,
+  AgentTeamCancelCommand,
   ClientThreadTurnStartCommand,
   ThreadTurnInterruptCommand,
   ThreadApprovalRespondCommand,
@@ -777,6 +866,24 @@ const ThreadActivityAppendCommand = Schema.Struct({
   createdAt: IsoDateTime,
 });
 
+// Internal-only handoff used by the agent-team reactor. Keeping this command
+// out of ClientOrchestrationCommand prevents a client from bypassing the
+// active-team reservation by replaying the team's public message id.
+const AgentTeamLeadTurnStartCommand = Schema.Struct({
+  type: Schema.Literal("agent-team.lead.turn.start"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  teamId: AgentTeamId,
+  message: Schema.Struct({
+    messageId: MessageId,
+    text: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS),
+    ),
+  }),
+  createdAt: IsoDateTime,
+});
+
 const ThreadRevertCompleteCommand = Schema.Struct({
   type: Schema.Literal("thread.revert.complete"),
   commandId: CommandId,
@@ -792,6 +899,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadProposedPlanUpsertCommand,
   ThreadTurnDiffCompleteCommand,
   ThreadActivityAppendCommand,
+  AgentTeamLeadTurnStartCommand,
   ThreadRevertCompleteCommand,
 ]);
 export type InternalOrchestrationCommand = typeof InternalOrchestrationCommand.Type;

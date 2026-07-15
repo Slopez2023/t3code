@@ -193,6 +193,26 @@ export function resolveSendEnvMode(input: {
   return input.isGitRepo ? input.requestedEnvMode : "local";
 }
 
+export type AgentTeamGoalValidation =
+  | { readonly ok: true; readonly goal: string }
+  | { readonly ok: false; readonly reason: "empty" | "image" | "attached-context" };
+
+/**
+ * Team Mode may route a goal to several providers. Only text explicitly typed
+ * into the composer is eligible; implicit terminal, preview, review, element,
+ * and image context must stay out of the team request.
+ */
+export function validateAgentTeamGoal(input: {
+  readonly prompt: string;
+  readonly imageCount: number;
+  readonly attachedContextCount: number;
+}): AgentTeamGoalValidation {
+  if (input.imageCount > 0) return { ok: false, reason: "image" };
+  if (input.attachedContextCount > 0) return { ok: false, reason: "attached-context" };
+  const goal = input.prompt.trim();
+  return goal.length > 0 ? { ok: true, goal } : { ok: false, reason: "empty" };
+}
+
 export function cloneComposerImageForRetry(
   image: ComposerImageAttachment,
 ): ComposerImageAttachment {

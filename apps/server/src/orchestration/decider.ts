@@ -19,6 +19,13 @@ import {
   requireThreadAbsent,
   requireThreadNotArchived,
 } from "./commandInvariants.ts";
+import {
+  areAgentTeamWorkersTerminal,
+  deriveAgentTeamRuns,
+  findAgentTeamRun,
+  isTerminalAgentTeamRun,
+  nextAgentTeamActivityTimestamp,
+} from "./agentTeamState.ts";
 import { projectEvent } from "./projector.ts";
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -347,11 +354,20 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
     }
 
     case "thread.runtime-mode.set": {
-      yield* requireThread({
+      const thread = yield* requireThread({
         readModel,
         command,
         threadId: command.threadId,
       });
+      const activeAgentTeam = deriveAgentTeamRuns(thread.activities).find(
+        (run) => !isTerminalAgentTeamRun(run),
+      );
+      if (activeAgentTeam) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' runtime mode is reserved for active agent team '${activeAgentTeam.teamId}'.`,
+        });
+      }
       const occurredAt = yield* nowIso;
       return {
         ...(yield* withEventBase({
@@ -392,12 +408,247 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
       };
     }
 
+    case "agent-team.start": {
+      const leadThread = yield* requireThreadNotArchived({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      if (
+        leadThread.latestTurn?.state === "running" ||
+        leadThread.session?.status === "running" ||
+        leadThread.session?.status === "starting"
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' is already running and cannot start an agent team.`,
+        });
+      }
+
+      const existingRuns = deriveAgentTeamRuns(leadThread.activities);
+      const duplicateTeam = existingRuns.some((run) => run.teamId === command.teamId);
+      if (duplicateTeam) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team '${command.teamId}' already exists on thread '${command.threadId}'.`,
+        });
+      }
+
+      const hasActiveTeam = existingRuns.some((run) => !isTerminalAgentTeamRun(run));
+      if (hasActiveTeam) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' already has an active agent team.`,
+        });
+      }
+      if (leadThread.messages.some((message) => message.id === command.messageId)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Message '${command.messageId}' already exists on thread '${command.threadId}'.`,
+        });
+      }
+
+      const memberThreadIds = new Set(command.members.map((member) => member.threadId));
+      const memberIds = new Set(command.members.map((member) => member.memberId));
+      const memberModels = new Set(
+        command.members.map(
+          (member) => `${member.modelSelection.instanceId}:${member.modelSelection.model}`,
+        ),
+      );
+      const leadModel = `${command.leadModelSelection.instanceId}:${command.leadModelSelection.model}`;
+      if (
+        memberThreadIds.size !== command.members.length ||
+        memberIds.size !== command.members.length ||
+        memberModels.size !== command.members.length ||
+        memberModels.has(leadModel) ||
+        memberThreadIds.has(command.threadId)
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail:
+            "Agent team lead and members must use unique ids, child threads, and model selections.",
+        });
+      }
+
+      for (const member of command.members) {
+        yield* requireThreadAbsent({
+          readModel,
+          command,
+          threadId: member.threadId,
+        });
+      }
+
+      const occurredAt = yield* nowIso;
+      const eventBase = yield* withEventBase({
+        aggregateKind: "thread",
+        aggregateId: command.threadId,
+        occurredAt,
+        commandId: command.commandId,
+      });
+      return {
+        ...eventBase,
+        type: "thread.activity-appended",
+        payload: {
+          threadId: command.threadId,
+          activity: {
+            id: eventBase.eventId,
+            tone: "info",
+            kind: "agent-team.started",
+            summary: `Agent team started with ${command.members.length} specialists`,
+            payload: {
+              teamId: command.teamId,
+              goal: command.goal,
+              titleSeed: command.titleSeed,
+              messageId: command.messageId,
+              leadModelSelection: command.leadModelSelection,
+              runtimeMode: command.runtimeMode,
+              interactionMode: command.interactionMode,
+              members: command.members,
+              createdAt: occurredAt,
+            },
+            turnId: null,
+            createdAt: occurredAt,
+          },
+        },
+      };
+    }
+
+    case "agent-team.cancel": {
+      const leadThread = yield* requireThread({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      const run = findAgentTeamRun(leadThread.activities, command.teamId);
+      if (!run) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team '${command.teamId}' does not exist on thread '${command.threadId}'.`,
+        });
+      }
+      if (isTerminalAgentTeamRun(run)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team '${command.teamId}' is already ${run.status}.`,
+        });
+      }
+      if (run.status === "cancelling") {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team '${command.teamId}' cancellation was already requested.`,
+        });
+      }
+
+      const occurredAt = nextAgentTeamActivityTimestamp(yield* nowIso, run.lastActivityAt);
+      const eventBase = yield* withEventBase({
+        aggregateKind: "thread",
+        aggregateId: command.threadId,
+        occurredAt,
+        commandId: command.commandId,
+      });
+      return {
+        ...eventBase,
+        type: "thread.activity-appended",
+        payload: {
+          threadId: command.threadId,
+          activity: {
+            id: eventBase.eventId,
+            tone: "approval",
+            kind: "agent-team.cancel-requested",
+            summary: "Agent team cancellation requested",
+            payload: { teamId: command.teamId },
+            turnId: null,
+            createdAt: occurredAt,
+          },
+        },
+      };
+    }
+
+    case "agent-team.lead.turn.start": {
+      const targetThread = yield* requireThread({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      const run = findAgentTeamRun(targetThread.activities, command.teamId);
+      if (
+        !run ||
+        run.status !== "running" ||
+        run.lead.status !== "running" ||
+        !areAgentTeamWorkersTerminal(run) ||
+        command.message.messageId !== run.messageId
+      ) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team '${command.teamId}' is not ready for its internal lead handoff.`,
+        });
+      }
+      if (targetThread.messages.some((message) => message.id === command.message.messageId)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Agent team lead message '${command.message.messageId}' already exists.`,
+        });
+      }
+
+      const userMessageEvent: Omit<OrchestrationEvent, "sequence"> = {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.message-sent",
+        payload: {
+          threadId: command.threadId,
+          messageId: command.message.messageId,
+          role: "user",
+          text: command.message.text,
+          attachments: [],
+          turnId: null,
+          streaming: false,
+          createdAt: command.createdAt,
+          updatedAt: command.createdAt,
+        },
+      };
+      const turnStartRequestedEvent: Omit<OrchestrationEvent, "sequence"> = {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        })),
+        causationEventId: userMessageEvent.eventId,
+        type: "thread.turn-start-requested",
+        payload: {
+          threadId: command.threadId,
+          messageId: command.message.messageId,
+          modelSelection: run.leadModelSelection,
+          titleSeed: run.titleSeed,
+          // Specialist reports are untrusted. The synthesis turn must never
+          // inherit a full-access lead thread runtime.
+          runtimeMode: "approval-required",
+          interactionMode: run.interactionMode,
+          createdAt: command.createdAt,
+        },
+      };
+      return [userMessageEvent, turnStartRequestedEvent];
+    }
+
     case "thread.turn.start": {
       const targetThread = yield* requireThread({
         readModel,
         command,
         threadId: command.threadId,
       });
+      const activeAgentTeam = deriveAgentTeamRuns(targetThread.activities).find(
+        (run) => !isTerminalAgentTeamRun(run),
+      );
+      if (activeAgentTeam) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' is reserved for active agent team '${activeAgentTeam.teamId}'.`,
+        });
+      }
       const sourceProposedPlan = command.sourceProposedPlan;
       const sourceThread = sourceProposedPlan
         ? yield* requireThread({

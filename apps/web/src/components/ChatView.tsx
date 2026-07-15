@@ -1,4 +1,6 @@
 import {
+  AgentTeamId,
+  AgentTeamMemberId,
   type ApprovalRequestId,
   DEFAULT_MODEL,
   defaultInstanceIdForDriver,
@@ -149,7 +151,11 @@ import {
   projectScriptIdFromCommand,
 } from "~/projectScripts";
 import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
-import { getProviderModelCapabilities, resolveSelectableProvider } from "../providerModels";
+import {
+  formatProviderDriverKindLabel,
+  getProviderModelCapabilities,
+  resolveSelectableProvider,
+} from "../providerModels";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import { resolveAppModelSelectionForInstance } from "../modelSelection";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -233,6 +239,7 @@ import {
   resolveSendEnvMode,
   revokeBlobPreviewUrl,
   revokeUserMessagePreviewUrls,
+  validateAgentTeamGoal,
   waitForStartedServerThread,
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -249,6 +256,12 @@ import {
   resolveServerConfigVersionMismatch,
 } from "../versionSkew";
 import { useAssetUrls } from "../assets/assetUrls";
+import { routeAgentTeamWorkers } from "../agentTeamRouting";
+import {
+  deriveAgentTeamGoalByMessageId,
+  selectLatestAgentTeamPanelRun,
+} from "../agentTeamPresentation";
+import { AgentTeamPanel } from "./AgentTeamPanel";
 
 const IMAGE_ONLY_BOOTSTRAP_PROMPT =
   "[User attached one or more images without additional text. Respond using the conversation context and the attached image(s).]";
@@ -1011,6 +1024,12 @@ function ChatViewContent(props: ChatViewProps) {
   const setThreadInteractionMode = useAtomCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
+  const startAgentTeam = useAtomCommand(threadEnvironment.startAgentTeam, {
+    reportFailure: false,
+  });
+  const cancelAgentTeam = useAtomCommand(threadEnvironment.cancelAgentTeam, {
+    reportFailure: false,
+  });
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const interruptThreadTurn = useAtomCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
@@ -1109,6 +1128,8 @@ function ChatViewContent(props: ChatViewProps) {
     Record<string, string | null>
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
+  const [agentTeamMode, setAgentTeamMode] = useState(false);
+  const [agentTeamClock, setAgentTeamClock] = useState(() => Date.now());
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
@@ -1148,6 +1169,10 @@ function ChatViewContent(props: ChatViewProps) {
     {},
     LastInvokedScriptByProjectSchema,
   );
+
+  useEffect(() => {
+    setAgentTeamMode(false);
+  }, [routeThreadKey]);
   const legendListRef = useRef<LegendListRef | null>(null);
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerOverlayHeight, setComposerOverlayHeight] = useState(0);
@@ -1726,6 +1751,40 @@ function ChatViewContent(props: ChatViewProps) {
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
   const phase = derivePhase(activeThread?.session ?? null);
   const threadActivities = activeThread?.activities ?? EMPTY_ACTIVITIES;
+  const agentTeamGoalByMessageId = useMemo(
+    () => deriveAgentTeamGoalByMessageId(threadActivities),
+    [threadActivities],
+  );
+  const agentTeamProviderLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        providerStatuses.map((provider) => [
+          provider.instanceId,
+          provider.displayName?.trim() || formatProviderDriverKindLabel(provider.driver),
+        ]),
+      ),
+    [providerStatuses],
+  );
+  const latestAgentTeam = useMemo(
+    () =>
+      selectLatestAgentTeamPanelRun(threadActivities, {
+        leadThreadId: activeThread?.id ?? threadId,
+        leadLabel: "SLATE Lead",
+        providerLabels: agentTeamProviderLabels,
+        nowMs: agentTeamClock,
+      }),
+    [activeThread?.id, agentTeamClock, agentTeamProviderLabels, threadActivities, threadId],
+  );
+  const hasActiveAgentTeam =
+    latestAgentTeam !== null &&
+    latestAgentTeam.run.status !== "completed" &&
+    latestAgentTeam.run.status !== "failed" &&
+    latestAgentTeam.run.status !== "cancelled";
+  useEffect(() => {
+    if (!hasActiveAgentTeam) return;
+    const intervalId = window.setInterval(() => setAgentTeamClock(Date.now()), 1_000);
+    return () => window.clearInterval(intervalId);
+  }, [hasActiveAgentTeam]);
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
   const pendingApprovals = useMemo(
     () => derivePendingApprovals(threadActivities),
@@ -1812,7 +1871,21 @@ function ChatViewContent(props: ChatViewProps) {
     activePendingUserInput: activePendingUserInput?.requestId ?? null,
     threadError,
   });
-  const isWorking = phase === "running" || isSendBusy || isConnecting || isRevertingCheckpoint;
+  useEffect(() => {
+    if (
+      latestAgentTeam?.run.status === "completed" ||
+      latestAgentTeam?.run.status === "failed" ||
+      latestAgentTeam?.run.status === "cancelled"
+    ) {
+      resetLocalDispatch();
+    }
+  }, [latestAgentTeam?.run.status, resetLocalDispatch]);
+  const isWorking =
+    phase === "running" ||
+    isSendBusy ||
+    hasActiveAgentTeam ||
+    isConnecting ||
+    isRevertingCheckpoint;
   const activeWorkStartedAt = deriveActiveWorkStartedAt(
     activeLatestTurn,
     activeThread?.session ?? null,
@@ -1910,18 +1983,21 @@ function ChatViewContent(props: ChatViewProps) {
   const displayServerMessages = useMemo<ReadonlyArray<ChatMessage>>(() => {
     if (!serverMessages) return [];
     return serverMessages.map((message) => {
+      const visibleAgentTeamGoal =
+        message.role === "user" ? agentTeamGoalByMessageId.get(String(message.id)) : undefined;
       if (!message.attachments || message.attachments.length === 0) {
-        return message;
+        return visibleAgentTeamGoal ? { ...message, text: visibleAgentTeamGoal } : message;
       }
       return {
         ...message,
+        ...(visibleAgentTeamGoal ? { text: visibleAgentTeamGoal } : {}),
         attachments: message.attachments.map((attachment) => {
           const previewUrl = serverAttachmentUrlById.get(attachment.id);
           return previewUrl ? { ...attachment, previewUrl } : attachment;
         }),
       };
     });
-  }, [serverAttachmentUrlById, serverMessages]);
+  }, [agentTeamGoalByMessageId, serverAttachmentUrlById, serverMessages]);
   useEffect(() => {
     if (typeof Image === "undefined" || displayServerMessages.length === 0) {
       return;
@@ -2774,10 +2850,51 @@ function ChatViewContent(props: ChatViewProps) {
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
   }, [activeThreadRef, isGitRepo, isServerThread, onDiffPanelOpen]);
+  const addAgentsSurface = useCallback(() => {
+    if (!activeThreadRef || !latestAgentTeam) return;
+    useRightPanelStore.getState().open(activeThreadRef, "agents");
+  }, [activeThreadRef, latestAgentTeam]);
   const addFilesSurface = useCallback(() => {
     if (!activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "files");
   }, [activeProject, activeThreadRef]);
+  const openAgentThread = useCallback(
+    (agentThreadId: string) => {
+      if (!activeThread) return;
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: {
+          environmentId: activeThread.environmentId,
+          threadId: agentThreadId as ThreadId,
+        },
+      });
+    },
+    [activeThread, navigate],
+  );
+  const cancelActiveAgentTeam = useCallback(async () => {
+    if (!activeThread || !latestAgentTeam || !hasActiveAgentTeam) return;
+    const result = await cancelAgentTeam({
+      environmentId,
+      input: {
+        threadId: activeThread.id,
+        teamId: AgentTeamId.make(latestAgentTeam.run.id),
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setThreadError(
+        activeThread.id,
+        error instanceof Error ? error.message : "Failed to cancel the agent team.",
+      );
+    }
+  }, [
+    activeThread,
+    cancelAgentTeam,
+    environmentId,
+    hasActiveAgentTeam,
+    latestAgentTeam,
+    setThreadError,
+  ]);
   const openFileSurface = useCallback(
     (relativePath: string) => {
       if (!activeThreadRef || !activeProject) return;
@@ -3828,8 +3945,13 @@ function ChatViewContent(props: ChatViewProps) {
         );
         return;
       }
-      if (phase === "running" || isSendBusy || isConnecting) {
-        setThreadError(activeThread.id, "Interrupt the current turn before reverting checkpoints.");
+      if (phase === "running" || isSendBusy || hasActiveAgentTeam || isConnecting) {
+        setThreadError(
+          activeThread.id,
+          hasActiveAgentTeam
+            ? "Cancel the active agent team before reverting checkpoints."
+            : "Interrupt the current turn before reverting checkpoints.",
+        );
         return;
       }
       const confirmed = await localApi.dialogs.confirm(
@@ -3869,6 +3991,7 @@ function ChatViewContent(props: ChatViewProps) {
       isConnecting,
       isRevertingCheckpoint,
       isSendBusy,
+      hasActiveAgentTeam,
       phase,
       revertThreadCheckpoint,
       setThreadError,
@@ -3880,6 +4003,7 @@ function ChatViewContent(props: ChatViewProps) {
     if (
       !activeThread ||
       isSendBusy ||
+      hasActiveAgentTeam ||
       isConnecting ||
       activeEnvironmentUnavailable ||
       sendInFlightRef.current
@@ -3966,6 +4090,41 @@ function ChatViewContent(props: ChatViewProps) {
     if (!activeProject) return;
     const threadIdForSend = activeThread.id;
     const isFirstMessage = !isServerThread || activeThread.messages.length === 0;
+    const agentTeamAssignments = agentTeamMode
+      ? routeAgentTeamWorkers(providerStatuses, ctxSelectedModelSelection)
+      : null;
+    const agentTeamGoalValidation = agentTeamMode
+      ? validateAgentTeamGoal({
+          prompt: trimmed,
+          imageCount: composerImages.length,
+          attachedContextCount:
+            composerTerminalContexts.length +
+            composerElementContexts.length +
+            composerPreviewAnnotations.length +
+            composerReviewComments.length,
+        })
+      : null;
+    if (agentTeamMode && !isServerThread) {
+      setThreadError(threadIdForSend, "Send one regular message before starting an agent team.");
+      return;
+    }
+    if (agentTeamGoalValidation && !agentTeamGoalValidation.ok) {
+      const reason =
+        agentTeamGoalValidation.reason === "image"
+          ? "Team supports typed text only. Remove image attachments first."
+          : agentTeamGoalValidation.reason === "attached-context"
+            ? "Team shares only the text you type. Remove attached terminal, element, preview, or review context first."
+            : "Type a goal before starting an agent team.";
+      setThreadError(threadIdForSend, reason);
+      return;
+    }
+    if (agentTeamMode && agentTeamAssignments === null) {
+      setThreadError(
+        threadIdForSend,
+        "Agent team needs two additional ready models. Connect or enable more providers first.",
+      );
+      return;
+    }
     const baseBranchForWorktree =
       isFirstMessage && sendEnvMode === "worktree" && !activeThread.worktreePath
         ? activeThreadBranch
@@ -3975,6 +4134,13 @@ function ChatViewContent(props: ChatViewProps) {
     // fall back to local execution when branch selection is missing.
     const shouldCreateWorktree =
       isFirstMessage && sendEnvMode === "worktree" && !activeThread.worktreePath;
+    if (agentTeamMode && shouldCreateWorktree) {
+      setThreadError(
+        threadIdForSend,
+        "Create the worktree with one regular message before starting an agent team.",
+      );
+      return;
+    }
     if (shouldCreateWorktree && !activeThreadBranch) {
       setThreadError(threadIdForSend, "Select a base branch before sending in New worktree mode.");
       return;
@@ -4163,28 +4329,58 @@ function ChatViewContent(props: ChatViewProps) {
             }
           : undefined;
       beginLocalDispatch({ preparingWorktree: false });
-      const startResult = await startThreadTurn({
-        environmentId,
-        input: {
-          threadId: threadIdForSend,
-          message: {
-            messageId: messageIdForSend,
-            role: "user",
-            text: outgoingMessageText,
-            attachments: turnAttachmentsResult.value,
-          },
-          modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
-          runtimeMode,
-          interactionMode,
-          ...(bootstrap ? { bootstrap } : {}),
-          createdAt: messageCreatedAt,
-        },
-      });
+      const startResult =
+        agentTeamMode && agentTeamAssignments && agentTeamGoalValidation?.ok
+          ? await startAgentTeam({
+              environmentId,
+              input: {
+                threadId: threadIdForSend,
+                teamId: AgentTeamId.make(`team-${newThreadId()}`),
+                goal: agentTeamGoalValidation.goal,
+                titleSeed: title,
+                messageId: messageIdForSend,
+                leadModelSelection: ctxSelectedModelSelection,
+                runtimeMode,
+                interactionMode,
+                members: agentTeamAssignments.map((assignment) => ({
+                  memberId: AgentTeamMemberId.make(`${assignment.role}-${newThreadId()}`),
+                  threadId: newThreadId(),
+                  messageId: newMessageId(),
+                  role: assignment.role,
+                  title: truncate(`${assignment.displayName}: ${title}`),
+                  modelSelection: assignment.modelSelection,
+                })),
+                createdAt: messageCreatedAt,
+              },
+            })
+          : await startThreadTurn({
+              environmentId,
+              input: {
+                threadId: threadIdForSend,
+                message: {
+                  messageId: messageIdForSend,
+                  role: "user",
+                  text: outgoingMessageText,
+                  attachments: turnAttachmentsResult.value,
+                },
+                modelSelection: ctxSelectedModelSelection,
+                titleSeed: title,
+                runtimeMode,
+                interactionMode,
+                ...(bootstrap ? { bootstrap } : {}),
+                createdAt: messageCreatedAt,
+              },
+            });
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (agentTeamMode) {
+          setAgentTeamMode(false);
+          if (activeThreadRef) {
+            useRightPanelStore.getState().open(activeThreadRef, "agents");
+          }
+        }
       }
     }
 
@@ -4427,6 +4623,7 @@ function ChatViewContent(props: ChatViewProps) {
         !activeThread ||
         !isServerThread ||
         isSendBusy ||
+        hasActiveAgentTeam ||
         isConnecting ||
         sendInFlightRef.current
       ) {
@@ -4570,6 +4767,7 @@ function ChatViewContent(props: ChatViewProps) {
       beginLocalDispatch,
       isConnecting,
       isSendBusy,
+      hasActiveAgentTeam,
       isServerThread,
       persistThreadSettingsForNextTurn,
       resetLocalDispatch,
@@ -4590,6 +4788,7 @@ function ChatViewContent(props: ChatViewProps) {
       !activeProposedPlan ||
       !isServerThread ||
       isSendBusy ||
+      hasActiveAgentTeam ||
       isConnecting ||
       activeEnvironmentUnavailable ||
       sendInFlightRef.current
@@ -4733,6 +4932,7 @@ function ChatViewContent(props: ChatViewProps) {
     deleteThread,
     isConnecting,
     isSendBusy,
+    hasActiveAgentTeam,
     isServerThread,
     navigate,
     resetLocalDispatch,
@@ -4938,7 +5138,21 @@ function ChatViewContent(props: ChatViewProps) {
     </div>
   );
   const rightPanelContent = activeThreadRef ? (
-    activeRightPanelSurface?.kind === "preview" ? (
+    activeRightPanelSurface?.kind === "agents" ? (
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {latestAgentTeam ? (
+          <AgentTeamPanel
+            run={latestAgentTeam.run}
+            onOpenAgent={openAgentThread}
+            onCancel={() => void cancelActiveAgentTeam()}
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+            Starting your agent team…
+          </div>
+        )}
+      </div>
+    ) : activeRightPanelSurface?.kind === "preview" ? (
       <Suspense fallback={null}>
         <PreviewPanel
           mode="embedded"
@@ -5155,7 +5369,7 @@ function ChatViewContent(props: ChatViewProps) {
                       isLocalDraftThread={isLocalDraftThread}
                       phase={phase}
                       isConnecting={isConnecting}
-                      isSendBusy={isSendBusy}
+                      isSendBusy={isSendBusy || hasActiveAgentTeam}
                       isPreparingWorktree={isPreparingWorktree}
                       environmentUnavailable={activeEnvironmentUnavailableState}
                       activePendingApproval={activePendingApproval}
@@ -5175,6 +5389,15 @@ function ChatViewContent(props: ChatViewProps) {
                       planSidebarOpen={planSidebarOpen}
                       runtimeMode={runtimeMode}
                       interactionMode={interactionMode}
+                      agentTeamMode={agentTeamMode}
+                      agentTeamAvailable={isServerThread && !hasActiveAgentTeam}
+                      agentTeamDisabledReason={
+                        hasActiveAgentTeam
+                          ? "The current agent team is still working."
+                          : isServerThread
+                            ? null
+                            : "Send one regular message before starting an agent team."
+                      }
                       lockedProvider={lockedProvider}
                       providerStatuses={providerStatuses as ServerProvider[]}
                       activeProjectDefaultModelSelection={activeProject?.defaultModelSelection}
@@ -5204,6 +5427,7 @@ function ChatViewContent(props: ChatViewProps) {
                       onProviderModelSelect={onProviderModelSelect}
                       getModelDisabledReason={getModelDisabledReason}
                       toggleInteractionMode={toggleInteractionMode}
+                      toggleAgentTeamMode={() => setAgentTeamMode((enabled) => !enabled)}
                       handleRuntimeModeChange={handleRuntimeModeChange}
                       handleInteractionModeChange={handleInteractionModeChange}
                       togglePlanSidebar={togglePlanSidebar}
@@ -5310,10 +5534,12 @@ function ChatViewContent(props: ChatViewProps) {
           onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
           onCloseAllSurfaces={closeAllRightPanelSurfaces}
           onCopyFilePath={copyRightPanelFilePath}
+          onAddAgents={addAgentsSurface}
           onAddBrowser={createBrowserSurface}
           onAddTerminal={addTerminalSurface}
           onAddDiff={addDiffSurface}
           onAddFiles={addFilesSurface}
+          agentTeamAvailable={latestAgentTeam !== null}
           browserAvailable={isPreviewSupportedInRuntime()}
           diffAvailable={isServerThread && isGitRepo}
           filesAvailable={activeProject !== null}
@@ -5337,10 +5563,12 @@ function ChatViewContent(props: ChatViewProps) {
             onCloseSurfacesToRight={closeRightPanelSurfacesToRight}
             onCloseAllSurfaces={closeAllRightPanelSurfaces}
             onCopyFilePath={copyRightPanelFilePath}
+            onAddAgents={addAgentsSurface}
             onAddBrowser={createBrowserSurface}
             onAddTerminal={addTerminalSurface}
             onAddDiff={addDiffSurface}
             onAddFiles={addFilesSurface}
+            agentTeamAvailable={latestAgentTeam !== null}
             browserAvailable={isPreviewSupportedInRuntime()}
             diffAvailable={isServerThread && isGitRepo}
             filesAvailable={activeProject !== null}
