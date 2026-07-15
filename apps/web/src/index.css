@@ -98,6 +98,8 @@
   body {
     @apply text-foreground relative;
     background-color: var(--app-chrome-background);
+    background-image: var(--app-background-image, none);
+    background-attachment: fixed;
   }
 }
 
@@ -153,29 +155,33 @@
 
   .chat-composer-glass,
   .chat-composer-lower-chrome {
-    background: color-mix(in srgb, var(--card) 20%, transparent);
+    background: var(--composer-surface, color-mix(in srgb, var(--card) 72%, transparent));
   }
 
   .chat-composer-glass {
-    box-shadow:
+    box-shadow: var(
+      --composer-shadow,
       0 18px 48px -20px rgb(0 0 0 / 28%),
-      0 4px 14px -7px rgb(0 0 0 / 22%);
+      0 4px 14px -7px rgb(0 0 0 / 22%)
+    );
   }
 
   .chat-composer-shared-blur {
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(var(--composer-blur, 16px));
+    backdrop-filter: blur(var(--composer-blur, 16px));
   }
 
   .dark .chat-composer-glass,
   .dark .chat-composer-lower-chrome {
-    background: color-mix(in srgb, var(--card) 45%, transparent);
+    background: var(--composer-surface, color-mix(in srgb, var(--card) 78%, transparent));
   }
 
   .dark .chat-composer-glass {
-    box-shadow:
+    box-shadow: var(
+      --composer-shadow,
       0 18px 48px -20px rgb(0 0 0 / 60%),
-      0 4px 14px -7px rgb(0 0 0 / 40%);
+      0 4px 14px -7px rgb(0 0 0 / 40%)
+    );
   }
 
   .chat-composer-lower-chrome {
@@ -224,82 +230,394 @@
   animation-duration: 0s !important;
 }
 
-:root {
+:root,
+html[data-theme-style="midnight-slate"] {
   color-scheme: light;
-  --brand-electric: #286bff;
-  --brand-sky: #8fd8ff;
-  --brand-graphite: #0d1219;
+  --brand-electric: #2563eb;
+  --brand-sky: #7dd3fc;
+  --brand-graphite: #101827;
   --radius: 0.625rem;
-  --background: var(--color-white);
-  --app-chrome-background: var(--background);
-  --foreground: var(--color-neutral-800);
-  --card: var(--color-white);
-  --card-foreground: var(--color-neutral-800);
-  --popover: var(--color-white);
-  --popover-foreground: var(--color-neutral-800);
+  --background: #f4f7fb;
+  --app-chrome-background: #eaf0f7;
+  --app-background-image:
+    radial-gradient(circle at 8% -12%, rgb(37 99 235 / 12%), transparent 32rem),
+    linear-gradient(180deg, rgb(255 255 255 / 54%), transparent 16rem);
+  --app-texture-opacity: 0.022;
+  --app-ui-font:
+    "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  --foreground: #172033;
+  --card: #fbfdff;
+  --card-foreground: #172033;
+  --popover: #ffffff;
+  --popover-foreground: #172033;
   --primary: var(--brand-electric);
-  --primary-foreground: var(--color-white);
-  --secondary: --alpha(var(--color-black) / 4%);
-  --secondary-foreground: var(--color-neutral-800);
-  --muted: --alpha(var(--color-black) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
-  --accent: --alpha(var(--color-black) / 4%);
-  --accent-foreground: var(--color-neutral-800);
-  --destructive: var(--color-red-500);
-  --border: --alpha(var(--color-black) / 8%);
-  --input: --alpha(var(--color-black) / 10%);
+  --primary-foreground: #ffffff;
+  --secondary: #e8eef6;
+  --secondary-foreground: #1e293b;
+  --muted: #e8eef6;
+  --muted-foreground: #58657a;
+  --accent: #dfe9f8;
+  --accent-foreground: #172033;
+  --destructive: #dc2626;
+  --border: #cfd9e7;
+  --input: #becadb;
   --ring: var(--brand-electric);
-  --destructive-foreground: var(--color-red-700);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --destructive-foreground: #b42318;
+  --info: #3b82f6;
+  --info-foreground: #1d4ed8;
+  --success: #10b981;
+  --success-foreground: #047857;
+  --warning: #f59e0b;
+  --warning-foreground: #a16207;
+  --scrollbar-thumb: rgb(23 32 51 / 20%);
+  --scrollbar-thumb-hover: rgb(23 32 51 / 34%);
+  --composer-surface: color-mix(in srgb, var(--card) 82%, transparent);
+  --composer-shadow: 0 20px 48px -24px rgb(15 23 42 / 28%), 0 6px 18px -10px rgb(37 99 235 / 20%);
+  --composer-blur: 16px;
+}
 
-  @variant dark {
-    color-scheme: dark;
-    --brand-electric: #4da3ff;
-    --background: color-mix(in srgb, var(--color-neutral-950) 95%, var(--color-white));
-    --app-chrome-background: var(--background);
-    --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--background) 98%, var(--color-white));
-    --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
-    --popover-foreground: var(--color-neutral-100);
-    --primary: var(--brand-electric);
-    --primary-foreground: var(--color-white);
-    --secondary: --alpha(var(--color-white) / 4%);
-    --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 4%);
-    --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
-    --accent: --alpha(var(--color-white) / 4%);
-    --accent-foreground: var(--color-neutral-100);
-    --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --border: --alpha(var(--color-white) / 6%);
-    --input: --alpha(var(--color-white) / 8%);
-    --ring: var(--brand-electric);
-    --destructive-foreground: var(--color-red-400);
-    --info: var(--color-blue-500);
-    --info-foreground: var(--color-blue-400);
-    --success: var(--color-emerald-500);
-    --success-foreground: var(--color-emerald-400);
-    --warning: var(--color-amber-500);
-    --warning-foreground: var(--color-amber-400);
-  }
+:root.dark,
+html.dark[data-theme-style="midnight-slate"] {
+  color-scheme: dark;
+  --brand-electric: #67a4ff;
+  --background: #0b1220;
+  --app-chrome-background: #080e18;
+  --app-background-image:
+    radial-gradient(circle at 12% -10%, rgb(71 132 255 / 20%), transparent 34rem),
+    radial-gradient(circle at 92% 112%, rgb(35 78 130 / 14%), transparent 30rem);
+  --app-texture-opacity: 0.026;
+  --foreground: #e7edf7;
+  --card: #111a2a;
+  --card-foreground: #e7edf7;
+  --popover: #121c2d;
+  --popover-foreground: #e7edf7;
+  --primary: var(--brand-electric);
+  --primary-foreground: #07101f;
+  --secondary: #182338;
+  --secondary-foreground: #e7edf7;
+  --muted: #182338;
+  --muted-foreground: #9eabc0;
+  --accent: #1c2d49;
+  --accent-foreground: #f4f7fc;
+  --destructive: #ef5b5b;
+  --border: #26354d;
+  --input: #30405a;
+  --ring: var(--brand-electric);
+  --destructive-foreground: #ff9a9a;
+  --info: #4f9cff;
+  --info-foreground: #8fc0ff;
+  --success: #36c98f;
+  --success-foreground: #75e4b7;
+  --warning: #e9a23b;
+  --warning-foreground: #f7c873;
+  --scrollbar-thumb: rgb(231 237 247 / 14%);
+  --scrollbar-thumb-hover: rgb(231 237 247 / 24%);
+  --composer-surface: color-mix(in srgb, var(--card) 80%, transparent);
+  --composer-shadow: 0 22px 52px -22px rgb(0 0 0 / 72%), 0 6px 22px -12px rgb(80 145 255 / 34%);
+  --composer-blur: 18px;
+}
+
+html[data-theme-style="clean-mono"] {
+  color-scheme: light;
+  --brand-electric: #b45309;
+  --brand-sky: #d97706;
+  --brand-graphite: #111111;
+  --radius: 0.25rem;
+  --background: #fafafa;
+  --app-chrome-background: #f2f2f2;
+  --app-background-image: linear-gradient(180deg, rgb(0 0 0 / 2%), transparent 12rem);
+  --app-texture-opacity: 0.012;
+  --app-ui-font:
+    "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --primary: #b45309;
+  --primary-foreground: #ffffff;
+  --secondary: #eeeeee;
+  --secondary-foreground: #202020;
+  --muted: #f0f0f0;
+  --muted-foreground: #5f5f5f;
+  --accent: #e7e7e7;
+  --accent-foreground: #171717;
+  --destructive: #c92929;
+  --border: #d4d4d4;
+  --input: #bfbfbf;
+  --ring: #c2410c;
+  --destructive-foreground: #a31d1d;
+  --info: #4b5563;
+  --info-foreground: #374151;
+  --success: #39805d;
+  --success-foreground: #286043;
+  --warning: #a66a12;
+  --warning-foreground: #80510d;
+  --scrollbar-thumb: rgb(0 0 0 / 18%);
+  --scrollbar-thumb-hover: rgb(0 0 0 / 32%);
+  --composer-surface: rgb(255 255 255 / 94%);
+  --composer-shadow: 0 14px 30px -22px rgb(0 0 0 / 44%);
+  --composer-blur: 10px;
+}
+
+html.dark[data-theme-style="clean-mono"] {
+  color-scheme: dark;
+  --brand-electric: #fb923c;
+  --background: #111111;
+  --app-chrome-background: #0b0b0b;
+  --app-background-image: linear-gradient(180deg, rgb(255 255 255 / 2.5%), transparent 12rem);
+  --app-texture-opacity: 0.014;
+  --foreground: #ededed;
+  --card: #171717;
+  --card-foreground: #ededed;
+  --popover: #1a1a1a;
+  --popover-foreground: #ededed;
+  --primary: #fb923c;
+  --primary-foreground: #1c0d02;
+  --secondary: #232323;
+  --secondary-foreground: #ededed;
+  --muted: #222222;
+  --muted-foreground: #aaaaaa;
+  --accent: #2b2b2b;
+  --accent-foreground: #f5f5f5;
+  --destructive: #e55252;
+  --border: #353535;
+  --input: #464646;
+  --ring: #fb923c;
+  --destructive-foreground: #ff9292;
+  --info: #9ca3af;
+  --info-foreground: #d1d5db;
+  --success: #55a87d;
+  --success-foreground: #85c9a5;
+  --warning: #c68a32;
+  --warning-foreground: #e0b567;
+  --scrollbar-thumb: rgb(255 255 255 / 14%);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 25%);
+  --composer-surface: rgb(23 23 23 / 94%);
+  --composer-shadow: 0 18px 40px -20px rgb(0 0 0 / 80%);
+  --composer-blur: 10px;
+}
+
+html[data-theme-style="neon-terminal"] {
+  color-scheme: light;
+  --brand-electric: #007a4d;
+  --brand-sky: #00a9a5;
+  --brand-graphite: #0b2117;
+  --radius: 0.375rem;
+  --background: #f3faf6;
+  --app-chrome-background: #e8f4ed;
+  --app-background-image:
+    linear-gradient(rgb(0 122 77 / 4%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(0 122 77 / 4%) 1px, transparent 1px),
+    radial-gradient(circle at 50% -15%, rgb(0 169 165 / 13%), transparent 34rem),
+    radial-gradient(circle at 96% 8%, rgb(124 58 237 / 9%), transparent 24rem);
+  --app-texture-opacity: 0.018;
+  --app-ui-font:
+    "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --foreground: #10261d;
+  --card: #fbfffc;
+  --card-foreground: #10261d;
+  --popover: #fbfffc;
+  --popover-foreground: #10261d;
+  --primary: #007a4d;
+  --primary-foreground: #ffffff;
+  --secondary: #dff2e7;
+  --secondary-foreground: #153b2a;
+  --muted: #e4f3ea;
+  --muted-foreground: #48695a;
+  --accent: #e8ddfa;
+  --accent-foreground: #3b2563;
+  --destructive: #cf3434;
+  --border: #b9d9c8;
+  --input: #9fcab3;
+  --ring: #007a4d;
+  --destructive-foreground: #a82424;
+  --info: #008f9c;
+  --info-foreground: #006b75;
+  --success: #008f58;
+  --success-foreground: #006e43;
+  --warning: #b86d00;
+  --warning-foreground: #895100;
+  --scrollbar-thumb: rgb(0 91 56 / 22%);
+  --scrollbar-thumb-hover: rgb(0 91 56 / 38%);
+  --composer-surface: rgb(251 255 252 / 86%);
+  --composer-shadow:
+    0 18px 42px -22px rgb(0 86 54 / 36%), 0 0 22px -12px rgb(0 169 165 / 42%),
+    14px -8px 28px -20px rgb(124 58 237 / 34%);
+  --composer-blur: 14px;
+}
+
+html.dark[data-theme-style="neon-terminal"] {
+  color-scheme: dark;
+  --brand-electric: #39ff88;
+  --background: #030a08;
+  --app-chrome-background: #020604;
+  --app-background-image:
+    linear-gradient(rgb(57 255 136 / 4.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(57 255 136 / 4.5%) 1px, transparent 1px),
+    radial-gradient(circle at 50% -20%, rgb(57 255 136 / 14%), transparent 34rem),
+    radial-gradient(circle at 96% 8%, rgb(139 92 246 / 14%), transparent 26rem);
+  --app-texture-opacity: 0.022;
+  --foreground: #d8ffe9;
+  --card: #07130e;
+  --card-foreground: #d8ffe9;
+  --popover: #091811;
+  --popover-foreground: #e3ffee;
+  --primary: #39ff88;
+  --primary-foreground: #021008;
+  --secondary: #0b2117;
+  --secondary-foreground: #d8ffe9;
+  --muted: #0b2117;
+  --muted-foreground: #83b99a;
+  --accent: #25133d;
+  --accent-foreground: #eadcff;
+  --destructive: #ff5b69;
+  --border: #164b30;
+  --input: #1d603c;
+  --ring: #39ff88;
+  --destructive-foreground: #ff9ca5;
+  --info: #2de2e6;
+  --info-foreground: #75f5f7;
+  --success: #39ff88;
+  --success-foreground: #87ffb6;
+  --warning: #ffbf3c;
+  --warning-foreground: #ffda84;
+  --scrollbar-thumb: rgb(57 255 136 / 18%);
+  --scrollbar-thumb-hover: rgb(57 255 136 / 34%);
+  --composer-surface: rgb(7 19 14 / 86%);
+  --composer-shadow:
+    0 20px 48px -20px rgb(0 0 0 / 82%), 0 0 28px -12px rgb(57 255 136 / 54%),
+    16px -10px 34px -22px rgb(139 92 246 / 52%);
+  --composer-blur: 16px;
+}
+
+html[data-theme-style="glass-workspace"] {
+  color-scheme: light;
+  --brand-electric: #5b4ee5;
+  --brand-sky: #63b3ed;
+  --brand-graphite: #182238;
+  --radius: 1rem;
+  --background: #edf3fb;
+  --app-chrome-background: #e5edf8;
+  --app-background-image:
+    radial-gradient(circle at 10% 5%, rgb(91 78 229 / 18%), transparent 32rem),
+    radial-gradient(circle at 90% 15%, rgb(99 179 237 / 17%), transparent 30rem),
+    radial-gradient(circle at 55% 105%, rgb(120 101 210 / 12%), transparent 34rem);
+  --app-texture-opacity: 0.018;
+  --app-ui-font:
+    "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  --foreground: #1a2538;
+  --card: rgb(255 255 255 / 72%);
+  --card-foreground: #1a2538;
+  --popover: rgb(250 252 255 / 94%);
+  --popover-foreground: #1a2538;
+  --primary: #5b4ee5;
+  --primary-foreground: #ffffff;
+  --secondary: rgb(238 241 251 / 78%);
+  --secondary-foreground: #27324a;
+  --muted: rgb(231 237 248 / 78%);
+  --muted-foreground: #59677d;
+  --accent: rgb(220 226 249 / 82%);
+  --accent-foreground: #25204f;
+  --destructive: #d83b55;
+  --border: rgb(105 121 153 / 24%);
+  --input: rgb(83 101 139 / 32%);
+  --ring: #6558e8;
+  --destructive-foreground: #b42342;
+  --info: #3787d8;
+  --info-foreground: #1d62a7;
+  --success: #259b73;
+  --success-foreground: #167557;
+  --warning: #c47b17;
+  --warning-foreground: #945a0d;
+  --scrollbar-thumb: rgb(45 56 85 / 18%);
+  --scrollbar-thumb-hover: rgb(45 56 85 / 31%);
+  --composer-surface: rgb(255 255 255 / 58%);
+  --composer-shadow: 0 28px 68px -30px rgb(63 51 160 / 38%), 0 8px 26px -14px rgb(50 83 140 / 28%);
+  --composer-blur: 24px;
+  --glass-surface-shadow:
+    0 18px 48px -30px rgb(38 50 91 / 35%), inset 0 1px 0 rgb(255 255 255 / 55%);
+}
+
+html.dark[data-theme-style="glass-workspace"] {
+  color-scheme: dark;
+  --brand-electric: #a99cff;
+  --background: #0b1020;
+  --app-chrome-background: #080c18;
+  --app-background-image:
+    radial-gradient(circle at 8% 0%, rgb(106 87 255 / 24%), transparent 34rem),
+    radial-gradient(circle at 92% 12%, rgb(57 150 217 / 18%), transparent 32rem),
+    radial-gradient(circle at 55% 110%, rgb(119 86 191 / 16%), transparent 36rem);
+  --app-texture-opacity: 0.022;
+  --foreground: #edf1fb;
+  --card: rgb(24 34 59 / 68%);
+  --card-foreground: #edf1fb;
+  --popover: rgb(21 29 49 / 94%);
+  --popover-foreground: #f2f4fc;
+  --primary: #a99cff;
+  --primary-foreground: #101020;
+  --secondary: rgb(37 46 73 / 76%);
+  --secondary-foreground: #edf1fb;
+  --muted: rgb(34 44 70 / 76%);
+  --muted-foreground: #aeb9d1;
+  --accent: rgb(58 56 103 / 70%);
+  --accent-foreground: #f3f1ff;
+  --destructive: #ff647b;
+  --border: rgb(185 198 232 / 18%);
+  --input: rgb(185 198 232 / 25%);
+  --ring: #b5aaff;
+  --destructive-foreground: #ffa2af;
+  --info: #62b5f4;
+  --info-foreground: #9bd5ff;
+  --success: #54cba0;
+  --success-foreground: #8ce2c3;
+  --warning: #e5a64a;
+  --warning-foreground: #f4ca82;
+  --scrollbar-thumb: rgb(230 235 255 / 16%);
+  --scrollbar-thumb-hover: rgb(230 235 255 / 28%);
+  --composer-surface: rgb(20 29 50 / 56%);
+  --composer-shadow: 0 30px 72px -28px rgb(0 0 0 / 72%), 0 8px 32px -16px rgb(116 96 255 / 42%);
+  --composer-blur: 26px;
+  --glass-surface-shadow: 0 20px 56px -32px rgb(0 0 0 / 74%), inset 0 1px 0 rgb(255 255 255 / 10%);
 }
 
 body {
-  font-family:
+  font-family: var(
+    --app-ui-font,
     "DM Sans Variable",
     "DM Sans",
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
     system-ui,
-    sans-serif;
+    sans-serif
+  );
   margin: 0;
   padding: 0;
+}
+
+html[data-theme-style="clean-mono"],
+html[data-theme-style="neon-terminal"] {
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme-style="glass-workspace"]
+  :where(
+    [data-slot="card"],
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="popover-popup"]
+  ) {
+  -webkit-backdrop-filter: blur(20px) saturate(118%);
+  backdrop-filter: blur(20px) saturate(118%);
+  box-shadow: var(--glass-surface-shadow);
+}
+
+html.dark[data-theme-style="neon-terminal"]
+  :where(button, a, input, textarea, select):focus-visible {
+  filter: drop-shadow(0 0 0.45rem color-mix(in srgb, var(--ring) 38%, transparent));
 }
 
 html,
@@ -329,7 +647,7 @@ body::after {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  opacity: 0.035;
+  opacity: var(--app-texture-opacity, 0.035);
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 256px 256px;
@@ -364,20 +682,20 @@ code {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--scrollbar-thumb, rgba(0, 0, 0, 0.15));
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--scrollbar-thumb-hover, rgba(0, 0, 0, 0.25));
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.1));
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.18));
 }
 
 .turn-chip-strip {

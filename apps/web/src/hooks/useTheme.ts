@@ -5,17 +5,30 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 const ThemePreference = Schema.Literals(["light", "dark", "system"]);
 type Theme = typeof ThemePreference.Type;
+export const ThemeStyleSchema = Schema.Literals([
+  "midnight-slate",
+  "clean-mono",
+  "neon-terminal",
+  "glass-workspace",
+]);
+export type ThemeStyle = typeof ThemeStyleSchema.Type;
+export const DEFAULT_THEME_STYLE: ThemeStyle = "midnight-slate";
+const isThemeStyle = Schema.is(ThemeStyleSchema);
+
 type ThemeSnapshot = {
   theme: Theme;
+  themeStyle: ThemeStyle;
   systemDark: boolean;
 };
 
 type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 
 const STORAGE_KEY = "t3code:theme";
+const THEME_STYLE_STORAGE_KEY = "slate:theme-style";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
   theme: "system",
+  themeStyle: DEFAULT_THEME_STYLE,
   systemDark: false,
 };
 const THEME_COLOR_META_NAME = "theme-color";
@@ -27,6 +40,7 @@ export class ThemeStorageError extends Schema.TaggedErrorClass<ThemeStorageError
     operation: Schema.Literals(["read", "write"]),
     storageKey: Schema.String,
     theme: Schema.optional(ThemePreference),
+    themeStyle: Schema.optional(ThemeStyleSchema),
     cause: Schema.Defect(),
   },
 ) {
@@ -56,6 +70,7 @@ let lastSnapshot: ThemeSnapshot | null = null;
 let lastDesktopTheme: Theme | null = null;
 let lastAppliedTheme: ThemeSnapshot | null = null;
 let themeStorageReadFailure: ThemeStorageError | null = null;
+let themeStyleStorageReadFailure: ThemeStorageError | null = null;
 
 function emitChange() {
   for (const listener of listeners) listener();
@@ -100,6 +115,36 @@ export function writeThemePreference(theme: Theme): void {
   }
 }
 
+export function readThemeStyle(): ThemeStyle {
+  if (typeof window === "undefined") return DEFAULT_THEME_STYLE;
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(THEME_STYLE_STORAGE_KEY);
+  } catch (cause) {
+    throw new ThemeStorageError({
+      operation: "read",
+      storageKey: THEME_STYLE_STORAGE_KEY,
+      cause,
+    });
+  }
+  return isThemeStyle(raw) ? raw : DEFAULT_THEME_STYLE;
+}
+
+export function writeThemeStyle(themeStyle: ThemeStyle): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(THEME_STYLE_STORAGE_KEY, themeStyle);
+    themeStyleStorageReadFailure = null;
+  } catch (cause) {
+    throw new ThemeStorageError({
+      operation: "write",
+      storageKey: THEME_STYLE_STORAGE_KEY,
+      themeStyle,
+      cause,
+    });
+  }
+}
+
 function getStored(): Theme {
   if (themeStorageReadFailure !== null) {
     return DEFAULT_THEME_SNAPSHOT.theme;
@@ -121,6 +166,30 @@ function getStored(): Theme {
       ...safeErrorLogAttributes(error),
     });
     return DEFAULT_THEME_SNAPSHOT.theme;
+  }
+}
+
+function getStoredThemeStyle(): ThemeStyle {
+  if (themeStyleStorageReadFailure !== null) {
+    return DEFAULT_THEME_STYLE;
+  }
+  try {
+    return readThemeStyle();
+  } catch (cause) {
+    const error = isThemeStorageError(cause)
+      ? cause
+      : new ThemeStorageError({
+          operation: "read",
+          storageKey: THEME_STYLE_STORAGE_KEY,
+          cause,
+        });
+    themeStyleStorageReadFailure = error;
+    console.error(error.message, {
+      operation: error.operation,
+      storageKey: error.storageKey,
+      ...safeErrorLogAttributes(error),
+    });
+    return DEFAULT_THEME_STYLE;
   }
 }
 
@@ -173,10 +242,14 @@ export function syncBrowserChromeTheme() {
   ensureThemeColorMetaTag().setAttribute("content", backgroundColor);
 }
 
-function applyTheme(theme: Theme, suppressTransitions = false) {
+function applyTheme(theme: Theme, themeStyle: ThemeStyle, suppressTransitions = false) {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   const systemDark = theme === "system" ? getSystemDark() : false;
-  if (lastAppliedTheme?.theme === theme && lastAppliedTheme.systemDark === systemDark) {
+  if (
+    lastAppliedTheme?.theme === theme &&
+    lastAppliedTheme.themeStyle === themeStyle &&
+    lastAppliedTheme.systemDark === systemDark
+  ) {
     syncDesktopTheme(theme);
     return;
   }
@@ -185,8 +258,11 @@ function applyTheme(theme: Theme, suppressTransitions = false) {
     document.documentElement.classList.add("no-transitions");
   }
   const isDark = theme === "dark" || (theme === "system" && systemDark);
+  if (typeof document.documentElement.setAttribute === "function") {
+    document.documentElement.setAttribute("data-theme-style", themeStyle);
+  }
   document.documentElement.classList.toggle("dark", isDark);
-  lastAppliedTheme = { theme, systemDark };
+  lastAppliedTheme = { theme, themeStyle, systemDark };
   syncBrowserChromeTheme();
   syncDesktopTheme(theme);
   if (suppressTransitions) {
@@ -234,19 +310,25 @@ export function syncDesktopTheme(theme: Theme) {
 
 // Apply immediately on module load to prevent flash
 if (typeof document !== "undefined" && typeof window !== "undefined") {
-  applyTheme(getStored());
+  applyTheme(getStored(), getStoredThemeStyle());
 }
 
 function getSnapshot(): ThemeSnapshot {
   if (typeof window === "undefined") return DEFAULT_THEME_SNAPSHOT;
   const theme = getStored();
+  const themeStyle = getStoredThemeStyle();
   const systemDark = theme === "system" ? getSystemDark() : false;
 
-  if (lastSnapshot && lastSnapshot.theme === theme && lastSnapshot.systemDark === systemDark) {
+  if (
+    lastSnapshot &&
+    lastSnapshot.theme === theme &&
+    lastSnapshot.themeStyle === themeStyle &&
+    lastSnapshot.systemDark === systemDark
+  ) {
     return lastSnapshot;
   }
 
-  lastSnapshot = { theme, systemDark };
+  lastSnapshot = { theme, themeStyle, systemDark };
   return lastSnapshot;
 }
 
@@ -261,7 +343,7 @@ function subscribe(listener: () => void): () => void {
   // Listen for system preference changes
   const mq = typeof window.matchMedia === "function" ? window.matchMedia(MEDIA_QUERY) : null;
   const handleChange = () => {
-    if (getStored() === "system") applyTheme("system", true);
+    if (getStored() === "system") applyTheme("system", getStoredThemeStyle(), true);
     emitChange();
   };
   mq?.addEventListener("change", handleChange);
@@ -270,7 +352,11 @@ function subscribe(listener: () => void): () => void {
   const handleStorage = (e: StorageEvent) => {
     if (e.key === STORAGE_KEY) {
       themeStorageReadFailure = null;
-      applyTheme(getStored(), true);
+      applyTheme(getStored(), getStoredThemeStyle(), true);
+      emitChange();
+    } else if (e.key === THEME_STYLE_STORAGE_KEY) {
+      themeStyleStorageReadFailure = null;
+      applyTheme(getStored(), getStoredThemeStyle(), true);
       emitChange();
     }
   };
@@ -286,6 +372,7 @@ function subscribe(listener: () => void): () => void {
 export function useTheme() {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const theme = snapshot.theme;
+  const themeStyle = snapshot.themeStyle;
 
   const resolvedTheme: "light" | "dark" =
     theme === "system" ? (snapshot.systemDark ? "dark" : "light") : theme;
@@ -311,14 +398,39 @@ export function useTheme() {
       });
       return;
     }
-    applyTheme(next, true);
+    applyTheme(next, getStoredThemeStyle(), true);
+    emitChange();
+  }, []);
+
+  const setThemeStyle = useCallback((next: ThemeStyle) => {
+    if (typeof window === "undefined") return;
+    try {
+      writeThemeStyle(next);
+    } catch (cause) {
+      const error = isThemeStorageError(cause)
+        ? cause
+        : new ThemeStorageError({
+            operation: "write",
+            storageKey: THEME_STYLE_STORAGE_KEY,
+            themeStyle: next,
+            cause,
+          });
+      console.error(error.message, {
+        operation: error.operation,
+        storageKey: error.storageKey,
+        themeStyle: next,
+        ...safeErrorLogAttributes(error),
+      });
+      return;
+    }
+    applyTheme(getStored(), next, true);
     emitChange();
   }, []);
 
   // Keep DOM in sync on mount/change
   useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
+    applyTheme(theme, themeStyle);
+  }, [theme, themeStyle]);
 
-  return { theme, setTheme, resolvedTheme } as const;
+  return { theme, setTheme, resolvedTheme, themeStyle, setThemeStyle } as const;
 }
