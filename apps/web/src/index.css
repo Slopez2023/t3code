@@ -66,6 +66,12 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -130,6 +136,10 @@
     min-height: var(--workspace-topbar-height);
     flex-shrink: 0;
     align-items: center;
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--border) 78%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    backdrop-filter: blur(18px) saturate(130%);
   }
 
   .workspace-titlebar-controls {
@@ -153,13 +163,14 @@
 
   .chat-composer-glass,
   .chat-composer-lower-chrome {
-    background: color-mix(in srgb, var(--card) 20%, transparent);
+    background: color-mix(in srgb, var(--card) 82%, transparent);
   }
 
   .chat-composer-glass {
     box-shadow:
-      0 18px 48px -20px rgb(0 0 0 / 28%),
-      0 4px 14px -7px rgb(0 0 0 / 22%);
+      0 24px 60px -28px rgb(28 48 64 / 32%),
+      0 8px 24px -16px rgb(28 48 64 / 26%),
+      inset 0 1px 0 rgb(255 255 255 / 68%);
   }
 
   .chat-composer-shared-blur {
@@ -169,13 +180,56 @@
 
   .dark .chat-composer-glass,
   .dark .chat-composer-lower-chrome {
-    background: color-mix(in srgb, var(--card) 45%, transparent);
+    background: color-mix(in srgb, var(--card) 86%, transparent);
   }
 
   .dark .chat-composer-glass {
     box-shadow:
-      0 18px 48px -20px rgb(0 0 0 / 60%),
-      0 4px 14px -7px rgb(0 0 0 / 40%);
+      0 24px 60px -28px rgb(0 0 0 / 78%),
+      0 8px 24px -16px rgb(0 0 0 / 64%),
+      inset 0 1px 0 rgb(255 255 255 / 5%);
+  }
+
+  .slate-sidebar {
+    --foreground: var(--sidebar-foreground);
+    --card: var(--sidebar);
+    --card-foreground: var(--sidebar-foreground);
+    --muted: color-mix(in srgb, var(--sidebar-accent) 84%, transparent);
+    --muted-foreground: #97a8b6;
+    --accent: var(--sidebar-accent);
+    --accent-foreground: var(--sidebar-accent-foreground);
+    --secondary: color-mix(in srgb, var(--sidebar-accent) 76%, var(--sidebar));
+    --secondary-foreground: var(--sidebar-foreground);
+    --border: var(--sidebar-border);
+    --input: color-mix(in srgb, var(--sidebar-border) 88%, var(--sidebar));
+    --ring: var(--sidebar-ring);
+    background:
+      radial-gradient(circle at 18% 0%, rgb(77 163 255 / 11%), transparent 27rem),
+      linear-gradient(180deg, color-mix(in srgb, var(--sidebar) 96%, #1c2d3a), var(--sidebar));
+    box-shadow: inset -1px 0 0 rgb(255 255 255 / 3%);
+  }
+
+  .slate-workspace-canvas {
+    background:
+      radial-gradient(circle at 72% 8%, rgb(77 163 255 / 8%), transparent 32rem),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--background) 94%, var(--card)),
+        var(--background)
+      );
+  }
+
+  .slate-panel {
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    box-shadow:
+      0 24px 70px -42px rgb(35 58 77 / 42%),
+      inset 0 1px 0 rgb(255 255 255 / 78%);
+  }
+
+  .dark .slate-panel {
+    box-shadow:
+      0 28px 80px -44px rgb(0 0 0 / 80%),
+      inset 0 1px 0 rgb(255 255 255 / 5%);
   }
 
   .chat-composer-lower-chrome {
@@ -226,29 +280,35 @@
 
 :root {
   color-scheme: light;
-  --brand-electric: #286bff;
+  --brand-electric: #2f76ff;
   --brand-sky: #8fd8ff;
-  --brand-graphite: #0d1219;
-  --radius: 0.625rem;
-  --background: var(--color-white);
-  --app-chrome-background: var(--background);
-  --foreground: var(--color-neutral-800);
-  --card: var(--color-white);
-  --card-foreground: var(--color-neutral-800);
-  --popover: var(--color-white);
-  --popover-foreground: var(--color-neutral-800);
+  --brand-graphite: #101820;
+  --radius: 0.75rem;
+  --background: #f3f6f8;
+  --app-chrome-background: #e9eff3;
+  --foreground: #17232d;
+  --card: #fbfcfd;
+  --card-foreground: #17232d;
+  --popover: #ffffff;
+  --popover-foreground: #17232d;
   --primary: var(--brand-electric);
-  --primary-foreground: var(--color-white);
-  --secondary: --alpha(var(--color-black) / 4%);
-  --secondary-foreground: var(--color-neutral-800);
-  --muted: --alpha(var(--color-black) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
-  --accent: --alpha(var(--color-black) / 4%);
-  --accent-foreground: var(--color-neutral-800);
+  --primary-foreground: #ffffff;
+  --secondary: #e8eef2;
+  --secondary-foreground: #263540;
+  --muted: #e9eef2;
+  --muted-foreground: #657582;
+  --accent: #dfe9f0;
+  --accent-foreground: #17232d;
   --destructive: var(--color-red-500);
-  --border: --alpha(var(--color-black) / 8%);
-  --input: --alpha(var(--color-black) / 10%);
+  --border: #d5dfe6;
+  --input: #c9d5de;
   --ring: var(--brand-electric);
+  --sidebar: #111920;
+  --sidebar-foreground: #edf5fa;
+  --sidebar-accent: #1d2b36;
+  --sidebar-accent-foreground: #f8fbfd;
+  --sidebar-border: #2a3a45;
+  --sidebar-ring: #66b1ff;
   --destructive-foreground: var(--color-red-700);
   --info: var(--color-blue-500);
   --info-foreground: var(--color-blue-700);
@@ -259,26 +319,32 @@
 
   @variant dark {
     color-scheme: dark;
-    --brand-electric: #4da3ff;
-    --background: color-mix(in srgb, var(--color-neutral-950) 95%, var(--color-white));
-    --app-chrome-background: var(--background);
-    --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--background) 98%, var(--color-white));
-    --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
-    --popover-foreground: var(--color-neutral-100);
+    --brand-electric: #5aa9ff;
+    --background: #10171d;
+    --app-chrome-background: #0b1116;
+    --foreground: #edf4f8;
+    --card: #161f27;
+    --card-foreground: #edf4f8;
+    --popover: #18232c;
+    --popover-foreground: #edf4f8;
     --primary: var(--brand-electric);
-    --primary-foreground: var(--color-white);
-    --secondary: --alpha(var(--color-white) / 4%);
-    --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 4%);
-    --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
-    --accent: --alpha(var(--color-white) / 4%);
-    --accent-foreground: var(--color-neutral-100);
+    --primary-foreground: #07131d;
+    --secondary: #1d2932;
+    --secondary-foreground: #e8f0f5;
+    --muted: #1b252e;
+    --muted-foreground: #9cabb6;
+    --accent: #23333e;
+    --accent-foreground: #f4f8fb;
     --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-    --border: --alpha(var(--color-white) / 6%);
-    --input: --alpha(var(--color-white) / 8%);
+    --border: #2a3944;
+    --input: #354753;
     --ring: var(--brand-electric);
+    --sidebar: #0a1015;
+    --sidebar-foreground: #edf5fa;
+    --sidebar-accent: #172630;
+    --sidebar-accent-foreground: #f8fbfd;
+    --sidebar-border: #22343f;
+    --sidebar-ring: #66b1ff;
     --destructive-foreground: var(--color-red-400);
     --info: var(--color-blue-500);
     --info-foreground: var(--color-blue-400);
