@@ -8,7 +8,11 @@
 
 ## Project Snapshot
 
-T3 Code is a minimal web GUI for using coding agents like Codex and Claude.
+SLATE is Stephen Lopez's personal developer workspace, built on T3 Code. It coordinates coding agents like Codex and Claude around one repository, one clear goal, and one visible workflow.
+
+North star: **One repo. Full visibility. Multiple agents. Continuous improvement.**
+
+This repository is the SLATE product itself. Other repositories may be opened and managed through SLATE, but must not be modified while working on SLATE unless the user explicitly asks for that separate work.
 
 This repository is a VERY EARLY WIP. Proposing sweeping changes that improve long-term maintainability is encouraged.
 

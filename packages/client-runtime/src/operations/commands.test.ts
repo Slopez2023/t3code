@@ -1,8 +1,12 @@
 import {
+  AgentTeamId,
+  AgentTeamMemberId,
   CommandId,
   EnvironmentId,
+  MessageId,
   ORCHESTRATION_WS_METHODS,
   ProjectId,
+  ProviderInstanceId,
   ThreadId,
   type ClientOrchestrationCommand,
 } from "@t3tools/contracts";
@@ -21,7 +25,13 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { archiveThread, createProject, stopThreadSession } from "./commands.ts";
+import {
+  archiveThread,
+  cancelAgentTeam,
+  createProject,
+  startAgentTeam,
+  stopThreadSession,
+} from "./commands.ts";
 
 const TEST_CRYPTO_LAYER = Layer.succeed(
   Crypto.Crypto,
@@ -130,6 +140,84 @@ describe("environment commands", () => {
           type: "thread.archive",
           commandId: "archive-command",
           threadId: "thread-1",
+        },
+      ]);
+    }).pipe(Effect.provide(TEST_CRYPTO_LAYER)),
+  );
+
+  it.effect("dispatches agent-team start and cancellation commands", () =>
+    Effect.gen(function* () {
+      const dispatched: ClientOrchestrationCommand[] = [];
+      const supervisor = yield* makeSupervisor(dispatched);
+      const leadThreadId = ThreadId.make("lead-thread");
+      const teamId = AgentTeamId.make("team-1");
+
+      yield* startAgentTeam({
+        commandId: CommandId.make("start-team-1"),
+        threadId: leadThreadId,
+        teamId,
+        goal: "Audit the repository.",
+        titleSeed: "Repository audit",
+        messageId: MessageId.make("lead-message"),
+        leadModelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        members: [
+          {
+            memberId: AgentTeamMemberId.make("scout"),
+            threadId: ThreadId.make("scout-thread"),
+            messageId: MessageId.make("scout-message"),
+            role: "scout",
+            title: "Architecture scout",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus-4-6",
+            },
+          },
+        ],
+        createdAt: "2026-07-14T12:00:00.000Z",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      yield* cancelAgentTeam({
+        commandId: CommandId.make("cancel-team-1"),
+        threadId: leadThreadId,
+        teamId,
+        createdAt: "2026-07-14T12:01:00.000Z",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(dispatched).toEqual([
+        {
+          type: "agent-team.start",
+          commandId: "start-team-1",
+          threadId: "lead-thread",
+          teamId: "team-1",
+          goal: "Audit the repository.",
+          titleSeed: "Repository audit",
+          messageId: "lead-message",
+          leadModelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          members: [
+            {
+              memberId: "scout",
+              threadId: "scout-thread",
+              messageId: "scout-message",
+              role: "scout",
+              title: "Architecture scout",
+              modelSelection: { instanceId: "claudeAgent", model: "claude-opus-4-6" },
+            },
+          ],
+          createdAt: "2026-07-14T12:00:00.000Z",
+        },
+        {
+          type: "agent-team.cancel",
+          commandId: "cancel-team-1",
+          threadId: "lead-thread",
+          teamId: "team-1",
+          createdAt: "2026-07-14T12:01:00.000Z",
         },
       ]);
     }).pipe(Effect.provide(TEST_CRYPTO_LAYER)),

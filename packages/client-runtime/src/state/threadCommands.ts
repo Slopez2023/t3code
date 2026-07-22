@@ -4,6 +4,7 @@ import { Atom } from "effect/unstable/reactivity";
 import { createAtomCommandScheduler, createEnvironmentCommand } from "./runtime.ts";
 import {
   type ArchiveThreadInput,
+  type CancelAgentTeamInput,
   type CreateThreadInput,
   type DeleteThreadInput,
   type InterruptThreadTurnInput,
@@ -12,11 +13,13 @@ import {
   type RevertThreadCheckpointInput,
   type SetThreadInteractionModeInput,
   type SetThreadRuntimeModeInput,
+  type StartAgentTeamInput,
   type StartThreadTurnInput,
   type StopThreadSessionInput,
   type UnarchiveThreadInput,
   type UpdateThreadMetadataInput,
   archiveThread,
+  cancelAgentTeam,
   createThread,
   deleteThread,
   interruptThreadTurn,
@@ -25,6 +28,7 @@ import {
   revertThreadCheckpoint,
   setThreadInteractionMode,
   setThreadRuntimeMode,
+  startAgentTeam,
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
@@ -34,6 +38,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 
 export type {
   ArchiveThreadInput,
+  CancelAgentTeamInput,
   CreateThreadInput,
   DeleteThreadInput,
   InterruptThreadTurnInput,
@@ -42,6 +47,7 @@ export type {
   RevertThreadCheckpointInput,
   SetThreadInteractionModeInput,
   SetThreadRuntimeModeInput,
+  StartAgentTeamInput,
   StartThreadTurnInput,
   StopThreadSessionInput,
   UnarchiveThreadInput,
@@ -97,6 +103,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-interaction-mode",
       execute: (input: SetThreadInteractionModeInput) => setThreadInteractionMode(input),
+      scheduler,
+      concurrency,
+    }),
+    startAgentTeam: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-team:start",
+      execute: (input: StartAgentTeamInput) => startAgentTeam(input),
+      scheduler,
+      concurrency,
+    }),
+    cancelAgentTeam: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:agent-team:cancel",
+      execute: (input: CancelAgentTeamInput) => cancelAgentTeam(input),
       scheduler,
       concurrency,
     }),

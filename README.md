@@ -1,55 +1,41 @@
-# T3 Code
+# SLATE
 
-T3 Code is a minimal web GUI for coding agents (currently Codex, Claude, Cursor, and OpenCode, more coming soon).
+**One repo. Clear direction.**
 
-## Installation
+SLATE — **Stephen Lopez Agentic Technical Environment** — is a personal developer workspace for keeping a repository, its goal, its agents, and its progress in one clear place.
 
-> [!WARNING]
-> T3 Code currently supports Codex, Claude, Cursor, and OpenCode.
-> Install and authenticate at least one provider before use:
->
-> - Codex: install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
-> - Claude: install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`
-> - Cursor: install [Cursor CLI](https://cursor.com/cli) and run `cursor-agent login`
-> - OpenCode: install [OpenCode](https://opencode.ai) and run `opencode auth login`
+SLATE is based on the open-source [T3 Code](https://github.com/pingdotgg/t3code) project. It keeps upstream compatibility where practical while building a more autonomous, repo-focused daily workflow.
 
-### Run without installing
+## What SLATE is becoming
 
-```bash
-npx t3@latest
-```
+- A clear project goal, current milestone, and recommended next task
+- Autonomous agent execution with milestone check-ins and hard safety gates
+- Full visibility into changed code, decisions, tests, logs, and risks
+- End-of-day progress, time, and token usage by provider
+- A clean workspace centered on one repository
 
-Tip: Use `npx t3@latest --help` for the full CLI reference.
+See [BRAND.md](./BRAND.md) for the identity and product principles.
 
-### Desktop app
+## Supported coding agents
 
-Install the latest version of the desktop app from [GitHub Releases](https://github.com/pingdotgg/t3code/releases), or from your favorite package registry:
+Install and authenticate at least one provider before use:
 
-#### Windows (`winget`)
+- Codex: install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
+- Claude: install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`
+- Cursor: install [Cursor CLI](https://cursor.com/cli) and run `cursor-agent login`
+- OpenCode: install [OpenCode](https://opencode.ai) and run `opencode auth login`
 
-```bash
-winget install T3Tools.T3Code
-```
+## Run the source build
 
-#### macOS (Homebrew)
+SLATE currently targets Node `24.13.1` or newer and uses [Vite+](https://viteplus.dev/guide/).
 
 ```bash
-brew install --cask t3-code
+curl -fsSL https://vite.plus | bash
+vp i
+vp run dev:desktop
 ```
 
-#### Arch Linux (AUR)
-
-```bash
-yay -S t3code-bin
-```
-
-## Some notes
-
-We are very very early in this project. Expect bugs.
-
-We are not accepting contributions yet.
-
-There's no public docs site yet, checkout the miscellaneous markdown files in [docs](./docs).
+The source build stores its state under `~/.slate`, separately from official T3 Code installations.
 
 ## Documentation
 
@@ -59,32 +45,4 @@ There's no public docs site yet, checkout the miscellaneous markdown files in [d
 - [Operations](./docs/operations/ci.md)
 - [Reference](./docs/reference/encyclopedia.md)
 
-## If you REALLY want to contribute still.... read this first
-
-### Install `vp`
-
-T3 Code uses Vite+ so you'll need to install the global `vp` command-line tool.
-
-#### macOS / Linux
-
-```bash
-curl -fsSL https://vite.plus | bash
-```
-
-#### Windows
-
-```bash
-irm https://vite.plus/ps1 | iex
-```
-
-Checkout their getting started guide for more information: https://viteplus.dev/guide/
-
-### Install dependencies
-
-```bash
-vp i
-```
-
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening an issue or PR.
-
-Need support? Join the [Discord](https://discord.gg/jn4EGJjrvv).
+The original MIT license and T3 Tools attribution are preserved in [LICENSE](./LICENSE).

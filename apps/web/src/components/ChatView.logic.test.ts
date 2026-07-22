@@ -15,6 +15,7 @@ import {
   reconcileRetainedMountedThreadIds,
   resolveSendEnvMode,
   shouldWriteThreadErrorToCurrentServerThread,
+  validateAgentTeamGoal,
 } from "./ChatView.logic";
 
 const environmentId = EnvironmentId.make("environment-local");
@@ -164,6 +165,42 @@ describe("deriveComposerSendState", () => {
         elementContextCount: 0,
       }).hasSendableContent,
     ).toBe(false);
+  });
+});
+
+describe("validateAgentTeamGoal", () => {
+  it("returns only the explicitly typed and trimmed goal", () => {
+    expect(
+      validateAgentTeamGoal({
+        prompt: "  inspect the auth flow  ",
+        imageCount: 0,
+        attachedContextCount: 0,
+      }),
+    ).toEqual({ ok: true, goal: "inspect the auth flow" });
+  });
+
+  it("rejects every implicit or attached context channel", () => {
+    expect(
+      validateAgentTeamGoal({ prompt: "inspect", imageCount: 1, attachedContextCount: 0 }),
+    ).toEqual({
+      ok: false,
+      reason: "image",
+    });
+    expect(
+      validateAgentTeamGoal({ prompt: "inspect", imageCount: 0, attachedContextCount: 1 }),
+    ).toEqual({
+      ok: false,
+      reason: "attached-context",
+    });
+  });
+
+  it("requires a typed goal", () => {
+    expect(validateAgentTeamGoal({ prompt: "  ", imageCount: 0, attachedContextCount: 0 })).toEqual(
+      {
+        ok: false,
+        reason: "empty",
+      },
+    );
   });
 });
 

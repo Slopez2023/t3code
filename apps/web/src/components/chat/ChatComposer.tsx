@@ -101,6 +101,7 @@ import {
   LockIcon,
   LockOpenIcon,
   PenLineIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import { proposedPlanTitle } from "../../proposedPlan";
@@ -125,6 +126,11 @@ import { formatProviderSkillDisplayName } from "../../providerSkillPresentation"
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
+import {
+  describeAgentTeamDestinations,
+  isAgentTeamToggleAvailable,
+  routeAgentTeamWorkers,
+} from "../../agentTeamRouting";
 
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
 
@@ -480,6 +486,9 @@ export interface ChatComposerProps {
   // Mode
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
+  agentTeamMode: boolean;
+  agentTeamAvailable: boolean;
+  agentTeamDisabledReason: string | null;
 
   // Provider / model
   lockedProvider: ProviderDriverKind | null;
@@ -526,6 +535,7 @@ export interface ChatComposerProps {
   onProviderModelSelect: (instanceId: ProviderInstanceId, model: string) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
   toggleInteractionMode: () => void;
+  toggleAgentTeamMode: () => void;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
   handleInteractionModeChange: (mode: ProviderInteractionMode) => void;
   togglePlanSidebar: () => void;
@@ -574,6 +584,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     planSidebarOpen,
     runtimeMode,
     interactionMode,
+    agentTeamMode,
+    agentTeamAvailable,
+    agentTeamDisabledReason,
     lockedProvider,
     providerStatuses,
     activeProjectDefaultModelSelection,
@@ -600,6 +613,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onProviderModelSelect,
     getModelDisabledReason,
     toggleInteractionMode,
+    toggleAgentTeamMode,
     handleRuntimeModeChange,
     handleInteractionModeChange,
     togglePlanSidebar,
@@ -824,6 +838,41 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () => createModelSelection(selectedInstanceId, selectedModel, selectedModelOptionsForDispatch),
     [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
   );
+  const agentTeamAssignments = useMemo(
+    () => routeAgentTeamWorkers(providerStatuses, selectedModelSelection),
+    [providerStatuses, selectedModelSelection],
+  );
+  const agentTeamHasAttachedContext =
+    composerTerminalContexts.length > 0 ||
+    composerElementContexts.length > 0 ||
+    composerPreviewAnnotations.length > 0 ||
+    composerReviewComments.length > 0;
+  const agentTeamDestinationDisclosure =
+    agentTeamAssignments === null
+      ? null
+      : describeAgentTeamDestinations(selectedModelSelection, agentTeamAssignments);
+  // Once enabled, Team must remain clickable so the user can always turn it off,
+  // even if providers disconnect or an unsupported attachment is added.
+  const agentTeamToggleAvailable = isAgentTeamToggleAvailable({
+    enabled: agentTeamMode,
+    taskAvailable: agentTeamAvailable,
+    hasUnsupportedContent: composerImages.length > 0 || agentTeamHasAttachedContext,
+    routesAvailable: agentTeamAssignments !== null,
+  });
+  const agentTeamUnavailableReason = !agentTeamAvailable
+    ? (agentTeamDisabledReason ?? "Agent team is unavailable for this task.")
+    : composerImages.length > 0
+      ? "Team supports typed text only. Remove images or turn Team off."
+      : agentTeamHasAttachedContext
+        ? "Team shares only the text you type. Remove attached context or turn Team off."
+        : agentTeamAssignments === null
+          ? "Agent team needs two additional ready models."
+          : null;
+  const agentTeamToggleReason = agentTeamMode
+    ? agentTeamUnavailableReason
+      ? `${agentTeamUnavailableReason} Click to disable Team.`
+      : `Your typed prompt will be shared with ${agentTeamDestinationDisclosure}. Click to disable Team.`
+    : (agentTeamUnavailableReason ?? "Use Scout and Reviewer before the lead responds.");
   const selectedModelForPicker = selectedModel;
   // Instance-keyed option list so the picker can show each configured
   // instance (built-in + custom) as a first-class sidebar entry. The
@@ -2492,6 +2541,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   getModelDisabledReason={getModelDisabledReason}
                   onInstanceModelChange={onProviderModelSelect}
                 />
+
+                <Separator orientation="vertical" className="mx-0.5 hidden h-4 sm:block" />
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        className={cn(
+                          "shrink-0 whitespace-nowrap px-2 sm:px-3",
+                          agentTeamMode
+                            ? "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                            : "text-muted-foreground/70 hover:text-foreground/80",
+                          !agentTeamToggleAvailable && "cursor-not-allowed opacity-45",
+                        )}
+                        size="sm"
+                        type="button"
+                        aria-label={agentTeamMode ? "Disable agent team" : "Enable agent team"}
+                        aria-pressed={agentTeamMode}
+                        aria-disabled={!agentTeamToggleAvailable}
+                        onClick={agentTeamToggleAvailable ? toggleAgentTeamMode : undefined}
+                      />
+                    }
+                  >
+                    <UsersIcon />
+                    <span className="sr-only sm:not-sr-only">Team</span>
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{agentTeamToggleReason}</TooltipPopup>
+                </Tooltip>
+
+                {agentTeamMode && agentTeamDestinationDisclosure ? (
+                  <span
+                    className="text-muted-foreground shrink-0 whitespace-nowrap rounded-md border px-2 py-1 text-[10px]"
+                    title={`Your typed prompt will be shared with ${agentTeamDestinationDisclosure}`}
+                  >
+                    Shared with — {agentTeamDestinationDisclosure}
+                  </span>
+                ) : null}
 
                 {isComposerFooterCompact ? (
                   <CompactComposerControlsMenu
